@@ -22,20 +22,46 @@ def latest_key(retailer: str) -> str:
     return f"raw/{retailer}/ids/latest/{retailer}_product_ids.parquet"
 
 
-def read_ids(storage: Storage, retailer: str, column: str = "product_id") -> list[str]:
-    """Sorted unique IDs from ids/latest (or the local file named by IDS_FILE)."""
+def _read_ids_df(storage: Storage, retailer: str) -> pl.DataFrame:
     local = os.environ.get("IDS_FILE")
     if local:
-        df = pl.read_parquet(local)
-    else:
-        remote = Storage(None, storage.bucket)
-        uri, opts = remote.parquet_uri_and_options(latest_key(retailer))
-        df = pl.read_parquet(uri, storage_options=opts)
+        return pl.read_parquet(local)
+    remote = Storage(None, storage.bucket)
+    uri, opts = remote.parquet_uri_and_options(latest_key(retailer))
+    return pl.read_parquet(uri, storage_options=opts)
+
+
+def read_ids(storage: Storage, retailer: str, column: str = "product_id") -> list[str]:
+    """Sorted unique IDs from ids/latest (or the local file named by IDS_FILE)."""
+    df = _read_ids_df(storage, retailer)
     ids = df.get_column(column).cast(pl.String).unique().sort().to_list()
     if not ids:
         raise ValueError(f"{retailer}: ids/latest is empty")
     logger.info(f"Loaded {len(ids)} {retailer} product IDs")
     return ids
+
+
+def read_id_hints(
+    storage: Storage,
+    retailer: str,
+    column: str = "product_id",
+    hint_column: str = "store_id",
+) -> tuple[list[str], dict[str, str]]:
+    """Sorted unique IDs plus an optional `{product_id: store_id}` hint map from ids/latest."""
+    df = _read_ids_df(storage, retailer)
+    ids = df.get_column(column).cast(pl.String).unique().sort().to_list()
+    if not ids:
+        raise ValueError(f"{retailer}: ids/latest is empty")
+    hints: dict[str, str] = {}
+    if hint_column in df.columns:
+        paired = (
+            df.select(pl.col(column).cast(pl.String), pl.col(hint_column).cast(pl.String))
+            .drop_nulls()
+            .unique(subset=column, keep="first")
+        )
+        hints = dict(zip(paired[column].to_list(), paired[hint_column].to_list(), strict=True))
+    logger.info(f"Loaded {len(ids)} {retailer} product IDs ({len(hints)} with {hint_column} hints)")
+    return ids, hints
 
 
 def _previous_count(storage: Storage, retailer: str) -> int | None:

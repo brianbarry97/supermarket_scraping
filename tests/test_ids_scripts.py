@@ -157,3 +157,91 @@ def test_storefront_fetch_category_ids_stops_desc_after_stale_pages_above_min_co
     assert len(ids) == 20
     desc_calls = [c for c in calls if c[0] == "price+desc"]
     assert len(desc_calls) == 5
+
+
+def test_read_id_hints_with_and_without_store_id(tmp_path, monkeypatch):
+    import polars as pl
+
+    from scraper_common.ids import read_id_hints
+    from scraper_common.storage import Storage
+
+    with_hints = tmp_path / "with_hints.parquet"
+    pl.DataFrame({"product_id": ["b", "a", "c"], "store_id": ["5550", "1708", None]}).write_parquet(
+        with_hints
+    )
+    monkeypatch.setenv("IDS_FILE", str(with_hints))
+    ids, hints = read_id_hints(Storage(tmp_path), "demo")
+    assert ids == ["a", "b", "c"]
+    assert hints == {"a": "1708", "b": "5550"}
+
+    without_hints = tmp_path / "without_hints.parquet"
+    pl.DataFrame({"product_id": ["2", "1"]}).write_parquet(without_hints)
+    monkeypatch.setenv("IDS_FILE", str(without_hints))
+    ids, hints = read_id_hints(Storage(tmp_path), "demo")
+    assert ids == ["1", "2"]
+    assert hints == {}
+
+
+def test_storefront_make_fetch_one_tries_hint_first_and_falls_back():
+    from scraper_common.http import Response
+
+    sf = _make_storefront()
+    seen = []
+    stats: dict[str, int] = {}
+
+    async def fake_get(_session, url):
+        seen.append(url)
+        if "/stores/5550/products/p1" in url:
+            return Response(200, data={"name": "Milk"})
+        if "/stores/1708/products/p2" in url:
+            return Response(404, error="HTTP 404")
+        if "/stores/260/products/p2" in url:
+            return Response(200, data={"name": "Bread"})
+        return Response(404, error="HTTP 404")
+
+    with patch.object(Storefront, "_get", side_effect=fake_get):
+        fetch_one = sf.make_fetch_one(
+            AsyncMock(),
+            ["260", "5550"],
+            store_hints={"p1": "5550", "p2": "1708"},
+            stats=stats,
+        )
+        r1 = asyncio.run(fetch_one("p1"))
+        r2 = asyncio.run(fetch_one("p2"))
+
+    assert r1["store_id"] == "5550" and r1["error"] is None
+    assert r2["store_id"] == "260" and r2["error"] is None
+    assert len(seen) == 3
+    assert seen[0].endswith("/stores/5550/products/p1")
+    assert seen[1].endswith("/stores/1708/products/p2")
+    assert seen[2].endswith("/stores/260/products/p2")
+    assert stats == {"requests": 3, "hint_hits": 1}
+
+
+def test_storefront_make_fetch_one_tracks_429_and_pauses(monkeypatch):
+    from scraper_common.http import Response
+
+    sf = _make_storefront()
+    sleeps = []
+    stats: dict[str, int] = {}
+    calls = 0
+
+    async def fake_sleep(s):
+        sleeps.append(s)
+
+    async def fake_get(_session, _url):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return Response(429, error="HTTP 429", retry_after=7.0)
+        return Response(200, data={"name": "OK"})
+
+    monkeypatch.setattr("scraper_common.storefront.asyncio.sleep", fake_sleep)
+    monkeypatch.setattr("scraper_common.http.backoff_delay", lambda *a: 0)
+    with patch.object(Storefront, "_get", side_effect=fake_get):
+        fetch_one = sf.make_fetch_one(AsyncMock(), ["5550"], stats=stats)
+        rec = asyncio.run(fetch_one("p1"))
+
+    assert rec["data"] == {"name": "OK"}
+    assert stats == {"requests": 2, "http_429": 1}
+    assert any(s > 0 for s in sleeps)
