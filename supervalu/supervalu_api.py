@@ -17,8 +17,8 @@ from scraper_common.storefront import REQUEST_TIMEOUT, Storefront
 logger = logging.getLogger("supervalu_api")
 
 RETAILER = "supervalu"
-CONCURRENCY = int(os.environ.get("SUPERVALU_CONCURRENCY", "3"))
-REQUEST_DELAY = float(os.environ.get("SUPERVALU_REQUEST_DELAY", "0.2"))
+CONCURRENCY = int(os.environ.get("SUPERVALU_CONCURRENCY", "1"))
+REQUEST_DELAY = float(os.environ.get("SUPERVALU_REQUEST_DELAY", "1.0"))
 STOREFRONT = Storefront(
     gateway="https://storefrontgateway.supervalu.ie",
     site="https://shop.supervalu.ie",
