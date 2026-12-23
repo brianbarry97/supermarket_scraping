@@ -84,9 +84,10 @@ def run_ids_job(
 ) -> int:
     """Run an ID-discovery job: skip if latest is fresh, else scrape and publish.
 
-    A rejected result keeps the existing ids/latest and exits 0 so the dependent API jobs still
-    run on the previous IDs; the failure is recorded in raw/{retailer}/ids/_run_summary_{date}.json
-    (status "rejected") for the alert check. If MAX_STALE_DAYS is set (>0, off by default) and ids/latest is older than that, the job
+    A rejected result, or a scrape that raises, keeps the existing ids/latest and exits 0 so the
+    dependent API jobs (which Batch would otherwise cancel) still run on the previous IDs; the
+    failure is recorded in raw/{retailer}/ids/_run_summary_{date}.json
+    (status "rejected" or "failed") for the alert check. If MAX_STALE_DAYS is set (>0, off by default) and ids/latest is older than that, the job
     exits 1 instead, so a persistently blocked sitemap cannot go unnoticed.
     """
     now = datetime.now(tz=UTC)
@@ -102,12 +103,15 @@ def run_ids_job(
     except IdsRejected as e:
         logger.error(f"{retailer} IDs rejected ({e}); leaving ids/latest unchanged")
         summary |= {"status": "rejected", "reason": str(e)}
+    except Exception as e:
+        logger.exception(f"{retailer} ID scrape failed; leaving ids/latest unchanged")
+        summary |= {"status": "failed", "reason": f"{type(e).__name__}: {e}"[:500]}
     logger.info(json.dumps({"event": "ids_summary", **summary}))
     storage.put_json(f"raw/{retailer}/ids/_run_summary_{now:%Y-%m-%d}.json", summary)
     stale_days = (now - modified).days if modified else None
     if (
         MAX_STALE_DAYS
-        and summary["status"] == "rejected"
+        and summary["status"] != "ok"
         and stale_days is not None
         and stale_days > MAX_STALE_DAYS
     ):

@@ -1,4 +1,16 @@
-# Tesco ID refresh (local, manual)
+# Tesco ID refresh (local, manual — superseded 2026-12-22)
+
+**Superseded 2026-12-22:** `tesco/tesco_ids.py` no longer uses Patchright/Chrome against `www.tesco.ie`.
+It now queries `https://xapi.tesco.com/` GraphQL directly (`taxonomy` + `category`, `count=500`, 1.0 req/s) —
+the same endpoint `tesco/tesco_api.py` runs daily on AWS Batch with 100% success. A full run discovers
+all 15 top-level departments (including `Electrical & Electronics` and `DIY & Car Care`, missed by the old
+hardcoded 11-category list) in ~60 seconds with no browser dependency. Local dry-run on 2026-12-22 returned
+20,655 unique 9-digit TPNCs (+2,225 / -1,595 vs the frozen 2026-10-07 list of 20,025). `lambda/handler.py`
+now schedules `tesco-ids` before the Tesco scraper chunks.
+
+The notes below are kept for historical context.
+
+---
 
 **Status 2026-10-28: the weekly launchd schedule was removed** (this is a company laptop, which is a poor
 host for an unattended weekly job). Findings that led to it:

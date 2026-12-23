@@ -274,6 +274,23 @@ def test_run_ids_job_fails_when_latest_is_stale(tmp_path, monkeypatch):
     assert run_ids_job("demo", empty, storage, min_age_hours=0) == 0
 
 
+def test_run_ids_job_keeps_latest_when_scrape_raises(tmp_path):
+    from scraper_common.ids import latest_key, run_ids_job
+
+    storage = Storage(tmp_path)
+    latest = tmp_path / latest_key("demo")
+    latest.parent.mkdir(parents=True)
+    pl.DataFrame({"product_id": ["1"]}).write_parquet(latest)
+
+    def boom():
+        raise RuntimeError("gateway down")
+
+    assert run_ids_job("demo", boom, storage, min_age_hours=0) == 0
+    assert pl.read_parquet(latest)["product_id"].to_list() == ["1"]
+    summary = json.loads(next((tmp_path / "raw/demo/ids").glob("_run_summary_*.json")).read_text())
+    assert summary["status"] == "failed" and "gateway down" in summary["reason"]
+
+
 TESCO_NOT_FOUND = (
     'GraphQL error: [{"message": "product-not-found", "path": ["product"], "extensions": '
     '{"code": "INTERNAL_SERVER_ERROR", "http": {"status": 404}, "serviceName": "discovery"}}]'

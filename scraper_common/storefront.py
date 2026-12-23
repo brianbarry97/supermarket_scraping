@@ -1,5 +1,6 @@
 """Shared client for the Musgrave-style storefront gateway used by SuperValu and Dunnes."""
 
+import asyncio
 import logging
 import random
 import uuid
@@ -15,6 +16,10 @@ logger = logging.getLogger(__name__)
 NOT_FOUND = "Not found in any store"
 MAX_CONSECUTIVE_STORE_ERRORS = 3
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60, connect=10, sock_read=30)
+CATALOG_TAKE = 100
+# Gateway rejects skip + take > 10,000, so stores above this sweep opposite sort orders.
+CATALOG_MAX_WINDOW = 10_000
+CATALOG_MIN_COVERAGE = 0.98
 
 
 @dataclass(frozen=True)
@@ -118,3 +123,130 @@ class Storefront:
             return {"product_id": product_id, "store_id": None, "data": None, "error": error}
 
         return fetch_one
+
+    async def _fetch_catalog_page(
+        self,
+        session: aiohttp.ClientSession,
+        store_id: str | int,
+        category_id: str,
+        sort: str,
+        skip: int,
+    ) -> dict:
+        url = (
+            f"{self.gateway}/api/stores/{store_id}/categories/{category_id}/search"
+            f"?take={CATALOG_TAKE}&skip={skip}&sort={sort}"
+        )
+
+        async def send() -> Response:
+            try:
+                async with session.get(url, headers=self.store_listing_headers()) as resp:
+                    if resp.status == 200:
+                        return Response(200, data=await resp.json(content_type=None))
+                    retry_after = resp.headers.get("Retry-After", "")
+                    return Response(
+                        resp.status,
+                        error=f"HTTP {resp.status}",
+                        retry_after=float(retry_after) if retry_after.isdigit() else None,
+                    )
+            except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+                return Response(0, error=f"{type(e).__name__}: {e}")
+
+        res = await request_with_retry(send, attempts=5, base_delay=2.0, max_delay=60.0)
+        if res.status != 200 or not isinstance(res.data, dict):
+            raise RuntimeError(f"{url} failed: {res.error or f'HTTP {res.status}'}")
+        return res.data
+
+    async def _sweep_catalog_sort(
+        self,
+        session: aiohttp.ClientSession,
+        store_id: str | int,
+        category_id: str,
+        sort: str,
+        ids: set[str],
+        *,
+        request_delay: float,
+        page_limit: int | None = None,
+        target_total: int | None = None,
+        min_coverage: float = CATALOG_MIN_COVERAGE,
+        max_stale_pages: int = 5,
+    ) -> int:
+        total = target_total or 0
+        stale_pages = 0
+        for page_num, skip in enumerate(range(0, CATALOG_MAX_WINDOW, CATALOG_TAKE), start=1):
+            if request_delay and (page_num > 1 or target_total is not None):
+                await asyncio.sleep(request_delay)
+            data = await self._fetch_catalog_page(session, store_id, category_id, sort, skip)
+            total = int(data.get("total") or total)
+            items = data.get("items") or []
+            before = len(ids)
+            for item in items:
+                pid = item.get("productId") or item.get("sku")
+                if pid is not None:
+                    ids.add(str(pid))
+            stale_pages = stale_pages + 1 if len(ids) == before else 0
+            if (
+                page_num == 1
+                or page_num % 20 == 0
+                or skip + CATALOG_TAKE >= total
+                or skip + CATALOG_TAKE >= CATALOG_MAX_WINDOW
+            ):
+                logger.info(f"Store {store_id} {sort} skip={skip}/{total}: unique={len(ids)}")
+            if (
+                not items
+                or skip + CATALOG_TAKE >= total
+                or (page_limit and page_num >= page_limit)
+                or (target_total is not None and len(ids) >= total)
+                or (
+                    target_total is not None
+                    and stale_pages >= max_stale_pages
+                    and len(ids) >= total * min_coverage
+                )
+            ):
+                break
+        return total
+
+    async def fetch_category_ids(
+        self,
+        session: aiohttp.ClientSession,
+        store_id: str | int,
+        *,
+        category_id: str = "Grocery",
+        request_delay: float = 0.5,
+        page_limit: int | None = None,
+        min_coverage: float = CATALOG_MIN_COVERAGE,
+    ) -> set[str]:
+        """Collect all product IDs under `category_id` for one store via the gateway search API.
+
+        Uses opposite price sorts when `total > CATALOG_MAX_WINDOW` (10,000) because the gateway
+        rejects `skip + take > 10,000`. Does not stop early on a single item's priceNumeric since
+        promotional and unit-priced items sort out of order.
+        """
+        ids: set[str] = set()
+        total = await self._sweep_catalog_sort(
+            session,
+            store_id,
+            category_id,
+            "price",
+            ids,
+            request_delay=request_delay,
+            page_limit=page_limit,
+        )
+        if page_limit is not None or total <= CATALOG_MAX_WINDOW:
+            return ids
+
+        total = await self._sweep_catalog_sort(
+            session,
+            store_id,
+            category_id,
+            "price+desc",
+            ids,
+            request_delay=request_delay,
+            target_total=total,
+            min_coverage=min_coverage,
+        )
+        if total and len(ids) < total * min_coverage:
+            raise RuntimeError(
+                f"Store {store_id} incomplete coverage: {len(ids)}/{total} "
+                f"({len(ids) / total:.1%} < {min_coverage:.0%})"
+            )
+        return ids

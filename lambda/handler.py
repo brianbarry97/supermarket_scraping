@@ -85,7 +85,9 @@ def lambda_handler(event, context):
     submitted.append(aldi_ids)
     submitted.extend(submit_scraper_chunks(batch, "aldi", "aldi_api.py", aldi_ids["jobId"]))
 
-    submitted.extend(submit_scraper_chunks(batch, "tesco", "tesco_api.py"))
+    tesco_ids = submit_ids_job(batch, "tesco", "tesco_ids.py", SCRAPER_JOB_DEFINITION)
+    submitted.append(tesco_ids)
+    submitted.extend(submit_scraper_chunks(batch, "tesco", "tesco_api.py", tesco_ids["jobId"]))
 
     supervalu_ids = submit_ids_job(batch, "supervalu", "supervalu_ids.py", SCRAPER_JOB_DEFINITION)
     submitted.append(supervalu_ids)
@@ -93,8 +95,8 @@ def lambda_handler(event, context):
         submit_scraper_chunks(batch, "supervalu", "supervalu_api.py", supervalu_ids["jobId"])
     )
 
-    # dunnes_ids.py is not scheduled: its sitemap is blocked by Cloudflare (docs/dunnes_ids_investigation.md)
-    # and ids/latest is frozen at the list derived from raw by scripts/dunnes_ids_from_raw.py.
-    submitted.extend(submit_scraper_chunks(batch, "dunnes", "dunnes_api.py"))
+    dunnes_ids = submit_ids_job(batch, "dunnes", "dunnes_ids.py", SCRAPER_JOB_DEFINITION)
+    submitted.append(dunnes_ids)
+    submitted.extend(submit_scraper_chunks(batch, "dunnes", "dunnes_api.py", dunnes_ids["jobId"]))
 
     return {"statusCode": 200, "jobs": submitted}

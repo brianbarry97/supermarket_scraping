@@ -10,7 +10,7 @@ Applies to aldi, dunnes, supervalu (via `scraper_common/`); Tesco should adopt i
 - Summary per chunk: `raw/{retailer}/{date}/_run_summary_chunk{N}.json` (does not match the dbt
   `*.jsonl.gz` glob). Also logged to stdout as one JSON line (`"event": "scrape_summary"`).
 - Checkpoint: `raw/{retailer}/{date}/checkpoints/chunk_{N}.json` now also holds `stats`.
-- ID refresh summary: `raw/{retailer}/ids/_run_summary_{date}.json` (`status` ok | rejected).
+- ID refresh summary: `raw/{retailer}/ids/_run_summary_{date}.json` (`status` ok | rejected | failed; `failed` = the scrape raised, latest kept, job exits 0).
 
 Summary fields: `total, ok, not_found, error, empty, retryable, resumed_skipped, error_samples,
 error_rate, empty_rate, not_found_rate, status (ok|failed), failures[], planned_ids, duration_s`.
