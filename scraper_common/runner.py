@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -47,6 +48,17 @@ async def run_scrape(
     """
     started = datetime.now(tz=UTC)
     t0 = time.monotonic()
+    # A finished chunk deletes its checkpoint, so guard against double-scraping the same UTC day
+    # (e.g. scheduled 08:00 run after a manual run) by checking the existing run summary.
+    if os.environ.get("FORCE_SCRAPE") != "1":
+        existing = storage.get_json(summary_key(cfg))
+        if isinstance(existing, dict) and existing.get("status") == "ok":
+            logger.info(
+                f"Chunk {cfg.chunk_id}/{cfg.total_chunks} already completed for {cfg.run_date}; "
+                "skipping (set FORCE_SCRAPE=1 to re-run)"
+            )
+            return 0
+
     chunk_ids = chunk_slice(all_ids, cfg.chunk_id, cfg.total_chunks)
     if cfg.max_ids:
         chunk_ids = chunk_ids[: cfg.max_ids]

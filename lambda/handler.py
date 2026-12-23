@@ -15,12 +15,23 @@ SCRAPER_JOB_DEFINITION = os.environ.get(
 TOTAL_CHUNKS = int(os.environ.get("TOTAL_CHUNKS", "5"))
 
 
+# Network-bound ID and scraper jobs do not need the job definition's 2 vCPU / 8 GB; keeping them
+# at 0.5 vCPU / 2 GB lets chunks from multiple retailers share the 6 vCPU Fargate cap concurrently.
+DEFAULT_RESOURCE_REQUIREMENTS = [
+    {"type": "VCPU", "value": "0.5"},
+    {"type": "MEMORY", "value": "2048"},
+]
+
+
 def submit_ids_job(batch, retailer: str, script: str, job_definition: str) -> dict:
     response = batch.submit_job(
         jobName=f"{retailer}-ids",
         jobQueue=JOB_QUEUE,
         jobDefinition=job_definition,
-        containerOverrides={"command": ["python", script]},
+        containerOverrides={
+            "command": ["python", script],
+            "resourceRequirements": DEFAULT_RESOURCE_REQUIREMENTS,
+        },
     )
     job_id = response["jobId"]
     logger.info(f"Submitted {retailer} ids job: {job_id}")
@@ -42,9 +53,12 @@ def submit_scraper_chunks(
     batch, retailer: str, api_script: str, ids_job_id: str | None = None
 ) -> list[dict]:
     kwargs = {}
-    container_overrides = {}
+    container_overrides = {
+        "resourceRequirements": (
+            TESCO_RESOURCE_REQUIREMENTS if retailer == "tesco" else DEFAULT_RESOURCE_REQUIREMENTS
+        )
+    }
     if retailer == "tesco":
-        container_overrides["resourceRequirements"] = TESCO_RESOURCE_REQUIREMENTS
         kwargs["timeout"] = {"attemptDurationSeconds": TESCO_ATTEMPT_DURATION_SECONDS}
     if ids_job_id:
         kwargs["dependsOn"] = [{"jobId": ids_job_id, "type": "SEQUENTIAL"}]

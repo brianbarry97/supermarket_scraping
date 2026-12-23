@@ -180,6 +180,44 @@ def test_run_scrape_resumes_from_checkpoint(tmp_path):
     assert json.loads((tmp_path / summary_key(cfg)).read_text())["total"] == 4
 
 
+def test_run_scrape_skips_completed_same_day_chunk(tmp_path, monkeypatch):
+    cfg = make_cfg(tmp_path)
+    storage = Storage(tmp_path)
+    storage.put_json(summary_key(cfg), {"status": "ok", "total": 4})
+    calls = []
+
+    async def fetch_one(pid):
+        calls.append(pid)
+        return {"product_id": pid, "data": {"id": pid}, "error": None}
+
+    code = asyncio.run(
+        run_scrape(cfg, storage, list("abcd"), fetch_one, request_delay=0, batch_delay=0)
+    )
+    assert code == 0 and calls == []
+
+    monkeypatch.setenv("FORCE_SCRAPE", "1")
+    code = asyncio.run(
+        run_scrape(cfg, storage, list("abcd"), fetch_one, request_delay=0, batch_delay=0)
+    )
+    assert code == 0 and calls == list("abcd")
+
+
+def test_run_scrape_does_not_skip_failed_summary(tmp_path):
+    cfg = make_cfg(tmp_path)
+    storage = Storage(tmp_path)
+    storage.put_json(summary_key(cfg), {"status": "failed", "total": 4})
+    calls = []
+
+    async def fetch_one(pid):
+        calls.append(pid)
+        return {"product_id": pid, "data": {"id": pid}, "error": None}
+
+    code = asyncio.run(
+        run_scrape(cfg, storage, list("abcd"), fetch_one, request_delay=0, batch_delay=0)
+    )
+    assert code == 0 and calls == list("abcd")
+
+
 def test_publish_ids_rejects_empty_and_shrunk(tmp_path):
     from datetime import UTC, datetime
 
