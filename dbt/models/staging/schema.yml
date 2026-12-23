@@ -163,11 +163,25 @@ models:
 
   - name: stg_dunnes
     description: >
-      Dunnes raw records, one row per product id, renamed and typed. Drops stale ids ('Not found in any store') and rows with no name. Ingredients, allergens and lifestyle tags are parsed from item_description in int_dunnes.
+      Dunnes raw records, one row per product id, renamed and typed. Drops stale ids ('Not found in any store'); genuine fetch failures are kept so they stay visible to the data-quality tests. Ingredients, allergens and lifestyle tags are parsed from item_description in int_dunnes.
     data_tests:
       - min_row_count:
           arguments:
             min_rows: 3000
+      - null_row_rate:
+          name: stg_dunnes_null_rows_error
+          arguments:
+            id_column: id
+            value_columns: [title, price]
+            max_pct: 5
+      - null_row_rate:
+          name: stg_dunnes_null_rows_warn
+          config:
+            severity: warn
+          arguments:
+            id_column: id
+            value_columns: [title, price]
+            max_pct: 1
     columns:
       - name: id
         description: "{{ doc('col_id') }}"

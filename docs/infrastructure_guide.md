@@ -685,8 +685,7 @@ Built-in dbt tests also used: `unique`, `not_null`, `accepted_values`, `relation
 
 | Test | Checks | Severity |
 |---|---|---|
-| `assert_scrape_gate` | The dbt-level backstop of the scraper gate, computed on the raw source for every retailer in `var('retailers')`: error rate > 20%, empty rate > 5%, or not-found rate > 60% (Dunnes 85%). Keep numbers in sync with the scraper defaults. | error |
-| `assert_scrape_error_rate` | Early warning at a quarter of the gate: error rate ≥ 5% or empty rate ≥ 1% per retailer, and (Tesco and Aldi only) not-found rate ≥ 5%, which signals a lagging ID feed or false 404s because stale IDs are dropped in staging. | **warn** |
+| `assert_scrape_error_rate` | Early warning ahead of the scraper's 5% hard error gate: error rate ≥ 1% or empty rate ≥ 1% per retailer, and (Tesco and Aldi only) not-found rate ≥ 5%, which signals a lagging ID feed or false 404s because stale IDs are dropped in staging. | **warn** |
 | `assert_fct_matches_int_row_counts` | `fct_product_listings` row count equals the sum of the `int_` models for the retailers built this run. | error |
 | `assert_price_history_consistent` | Per product: exactly one `is_current` version; versions do not overlap or invert; `last_seen_date` and `is_active` are the same across versions and match a recomputation from the daily table with the grace days. | error |
 | `assert_unit_price_matches_effective_price` | For deep discounts (≥ 10% off) on kg/l items, warns if over 5% of rows carry a unit price that equals the old regular price rather than the effective price (Tesco's raw figure did). | **warn** |
@@ -728,8 +727,7 @@ The local plan-doc run on 2026-10-26 reported 118 tests passing and 3 pre-existi
 | `null_row_rate` error (>5%) | Many records with an id but no title/price: throttling or API change | Look at `error_samples`; rescrape if transient |
 | `null_row_rate` warn (>1%) | Same, milder | Watch the trend |
 | `unique` on a staging `id` | Duplicate ids in the day's raw folder: a re-run wrote the same ID twice, or the ID list has duplicates | Remove the superseded batch files for that chunk (10.4) |
-| `assert_scrape_gate` | The raw partition breaches scraper limits (a chunk was force-ignored, or thresholds drifted apart) | Same as the scraper gate failing |
-| `assert_scrape_error_rate` warn | Error ≥ 5%, empty ≥ 1%, or (Tesco/Aldi) not-found ≥ 5% | Early warning only |
+| `assert_scrape_error_rate` warn | Error ≥ 1%, empty ≥ 1%, or (Tesco/Aldi) not-found ≥ 5% | Early warning only |
 | `accepted_range` price | A price outside 0-1000 or negative: parsing bug or bad data | Inspect the offending rows in `stg_`/`int_` |
 | `unique_combination` on `fct_product_price_daily` | Duplicate key after delete+insert: should not happen; indicates a bug | Stop; do not full-refresh; investigate |
 | `assert_fct_matches_int_row_counts` | A mart union dropped or duplicated rows | Investigate the union / `retailers` var |
@@ -856,7 +854,7 @@ Preconditions: understand the hazard in 4.3 (duplicates).
 3. Seed the first ID list into `raw/newretailer/ids/latest/newretailer_product_ids.parquet` (run the ID script locally with `FORCE_REFRESH=1`, or write a Parquet with a `product_id` string column).
 4. Add the retailer in [lambda/handler.py](../lambda/handler.py) (`submit_scraper_chunks`, optionally an ID job) and a test in [tests/test_lambda_handler.py](../tests/test_lambda_handler.py).
 5. Add `newretailer` to the summary-check `Retailers` parameter ([infra/batch-alerts.yaml](../infra/batch-alerts.yaml)) and redeploy that stack.
-6. dbt: add the source in `raw_s3.yml` (with a `min_row_count`), `stg_newretailer.sql`, `int_newretailer.sql` on the **same 46-column schema in the same order** as the others, tests in both `schema.yml` files, add it to `var('retailers')`, to `assert_scrape_gate`'s thresholds if special, to the `accepted_values` lists, to `RETAILERS`/`MIN_LISTING_ROWS` in `infra/dbt/` (`common.py`, `run_dbt.py`), and `active_grace_days`. Update `fct_product_listings` (it loops over `var('retailers')`).
+6. dbt: add the source in `raw_s3.yml` (with a `min_row_count`), `stg_newretailer.sql`, `int_newretailer.sql` on the **same 46-column schema in the same order** as the others, tests in both `schema.yml` files, add it to `var('retailers')`, to the `accepted_values` lists, to `RETAILERS`/`MIN_LISTING_ROWS` in `infra/dbt/` (`common.py`, `run_dbt.py`), and `active_grace_days`. Update `fct_product_listings` (it loops over `var('retailers')`).
 7. Run `uv run pytest -q`, `dbtf build` for a test day, then push (this deploys the scraper, so consider `[skip ci]` until ready).
 
 ### 10.9 Backfill raw compaction and lifecycle (rollout steps, manual)

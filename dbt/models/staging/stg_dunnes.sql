@@ -43,4 +43,3 @@ SELECT
     {{ raw_attr('data.attributes', 'OwnBrand', 'BOOLEAN') }} AS is_own_brand,
     {{ run_date_sql() }} AS scraped_date
 FROM source
-WHERE data.name IS NOT NULL

@@ -1,6 +1,6 @@
--- Early-warning monitor on the raw scrape (warn only). Thresholds mirror the scraper gate in
--- docs/scraper_data_quality.md; this fires at a quarter of the gate's error limit so a trend is
--- visible before the Batch job itself fails. Scans one raw partition per retailer in var retailers: run on the daily build.
+-- Early-warning monitor on the raw scrape (warn only). Runs ahead of the scraper's 5% hard error
+-- gate (scraper_common/config.py) so a rising trend is visible before a chunk fails.
+-- Scans one raw partition per retailer in var retailers: run on the daily build.
 {{ config(severity = 'warn') }}
 
 WITH raw AS (
@@ -28,6 +28,6 @@ agg AS (
 -- and refreshed often, so more than 5% stale means the ID feed has lagged (or the API is returning
 -- false 404s). SuperValu and Dunnes legitimately run far higher (see the hard gate's limits).
 SELECT * FROM agg
-WHERE error_pct >= 5.0
+WHERE error_pct >= 1.0
    OR empty_pct >= 1.0
    OR (retailer IN ('tesco', 'aldi') AND not_found_pct >= 5.0)
