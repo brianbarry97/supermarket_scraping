@@ -620,7 +620,7 @@ The chunk **fails** (exit 1) if any of these hold:
 | Check | Default threshold | Override |
 |---|---|---|
 | zero rows produced (unless everything was resumed from the checkpoint) | fail | none |
-| error rate = (error + retryable) / total | > 20% | `MAX_ERROR_RATE` |
+| error rate = (error + retryable) / total | > 5% | `MAX_ERROR_RATE` |
 | empty rate = empty / total | > 5% | `MAX_EMPTY_RATE` |
 | not-found rate | > 60% (Dunnes 85%) | `MAX_NOT_FOUND_RATE` |
 | Tesco only: any record still `retryable` | fail | n/a |

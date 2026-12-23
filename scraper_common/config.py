@@ -48,7 +48,9 @@ class RunConfig:
         cls,
         retailer: str,
         *,
-        max_error_rate: float = 0.2,
+        # Aligned with dbt's 5% warehouse-quality floor (stg_supervalu_null_rows_error) so partial
+        # days fail and alert at scrape time instead of passing and breaking dbt later.
+        max_error_rate: float = 0.05,
         max_empty_rate: float = 0.05,
         max_not_found_rate: float = 0.6,
         batch_size: int = 100,

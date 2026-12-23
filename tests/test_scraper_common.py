@@ -14,7 +14,7 @@ from scraper_common.quality import RunStats, gate_failures, is_not_found
 from scraper_common.runner import checkpoint_key, run_scrape, summary_key
 from scraper_common.storage import Storage
 
-GATE = {"max_error_rate": 0.2, "max_empty_rate": 0.05, "max_not_found_rate": 0.6}
+GATE = {"max_error_rate": 0.05, "max_empty_rate": 0.05, "max_not_found_rate": 0.6}
 
 
 def make_cfg(tmp_path=None, **overrides) -> RunConfig:
@@ -27,7 +27,7 @@ def make_cfg(tmp_path=None, **overrides) -> RunConfig:
         output_dir=tmp_path,
         max_ids=None,
         batch_size=2,
-        max_error_rate=0.2,
+        max_error_rate=0.05,
         max_empty_rate=0.05,
         max_not_found_rate=0.6,
     )
@@ -46,6 +46,19 @@ def test_from_env_rejects_bad_chunk(monkeypatch):
     monkeypatch.setenv("TOTAL_CHUNKS", "5")
     with pytest.raises(ValueError):
         RunConfig.from_env("demo")
+
+
+def test_from_env_defaults_max_error_rate_to_5_percent(monkeypatch):
+    monkeypatch.setenv("CHUNK_ID", "0")
+    monkeypatch.setenv("TOTAL_CHUNKS", "1")
+    monkeypatch.delenv("MAX_ERROR_RATE", raising=False)
+    assert RunConfig.from_env("demo").max_error_rate == 0.05
+
+
+def test_gate_fails_error_rate_between_5_and_20_percent():
+    assert gate_failures(_stats(ok=95, tooMany=5), **GATE) == []
+    failures = gate_failures(_stats(ok=90, tooMany=10), **GATE)
+    assert any("error rate 10.0% > 5.0%" in f for f in failures)
 
 
 def test_stats_classification():
