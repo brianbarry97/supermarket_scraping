@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import sys
 from pathlib import Path
 
@@ -7,10 +8,12 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 import aiohttp
 
 from scraper_common.config import RunConfig, setup_logging
-from scraper_common.ids import read_ids
+from scraper_common.ids import read_id_hints
 from scraper_common.runner import run_scrape
 from scraper_common.storage import Storage
 from scraper_common.storefront import REQUEST_TIMEOUT, Storefront
+
+logger = logging.getLogger("dunnes_api")
 
 RETAILER = "dunnes"
 STOREFRONT = Storefront(
@@ -25,10 +28,14 @@ STOREFRONT = Storefront(
 
 
 async def scrape(cfg: RunConfig, storage: Storage) -> int:
-    ids = read_ids(storage, RETAILER)
+    ids, store_hints = read_id_hints(storage, RETAILER)
     stores = STOREFRONT.stores_for_chunk(STOREFRONT.fetch_store_ids(), cfg.chunk_id)
+    stats: dict[str, int] = {}
     async with aiohttp.ClientSession(timeout=REQUEST_TIMEOUT) as session:
-        return await run_scrape(cfg, storage, ids, STOREFRONT.make_fetch_one(session, stores))
+        fetch_one = STOREFRONT.make_fetch_one(session, stores, store_hints=store_hints, stats=stats)
+        code = await run_scrape(cfg, storage, ids, fetch_one)
+    logger.info(f"Gateway request stats: {stats}")
+    return code
 
 
 def main() -> int:

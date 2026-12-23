@@ -40,8 +40,9 @@ def _store_ids() -> list[str]:
     return DEFAULT_STORE_IDS
 
 
-async def scrape_all_stores(*, test_mode: bool = False) -> list[str]:
-    all_ids: set[str] = set()
+async def scrape_all_stores(*, test_mode: bool = False) -> list[tuple[str, str]]:
+    """Return sorted `(product_id, store_id)` pairs so the API scraper queries a known store first."""
+    store_by_id: dict[str, str] = {}
     store_ids = _store_ids()[:1] if test_mode else _store_ids()
     async with aiohttp.ClientSession(timeout=REQUEST_TIMEOUT) as session:
         for store_id in store_ids:
@@ -51,14 +52,23 @@ async def scrape_all_stores(*, test_mode: bool = False) -> list[str]:
                 request_delay=REQUEST_DELAY,
                 page_limit=2 if test_mode else None,
             )
-            all_ids |= found
-            logger.info(f"Store {store_id}: {len(found)} IDs (running unique total {len(all_ids)})")
-    return sorted(all_ids)
+            for pid in found:
+                store_by_id.setdefault(pid, store_id)
+            logger.info(
+                f"Store {store_id}: {len(found)} IDs (running unique total {len(store_by_id)})"
+            )
+    return sorted(store_by_id.items())
 
 
 def scrape() -> pl.DataFrame:
-    ids = asyncio.run(scrape_all_stores(test_mode=bool(os.environ.get("TEST_MODE"))))
-    return pl.DataFrame({"product_id": ids}, schema={"product_id": pl.String})
+    rows = asyncio.run(scrape_all_stores(test_mode=bool(os.environ.get("TEST_MODE"))))
+    return pl.DataFrame(
+        {
+            "product_id": [pid for pid, _ in rows],
+            "store_id": [sid for _, sid in rows],
+        },
+        schema={"product_id": pl.String, "store_id": pl.String},
+    )
 
 
 def main() -> int:

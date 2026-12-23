@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import random
+import time
 import uuid
 from dataclasses import dataclass, field
 
@@ -89,21 +90,54 @@ class Storefront:
         except (aiohttp.ClientError, TimeoutError, ValueError) as e:
             return Response(0, error=f"{type(e).__name__}: {e}")
 
-    def make_fetch_one(self, session: aiohttp.ClientSession, store_ids: list):
+    def make_fetch_one(
+        self,
+        session: aiohttp.ClientSession,
+        store_ids: list,
+        *,
+        store_hints: dict[str, str] | None = None,
+        stats: dict[str, int] | None = None,
+        cooldown_base: float = 5.0,
+        cooldown_cap: float = 300.0,
+    ):
         """Return fetch_one(product_id): first store that has the product wins.
 
-        Transient failures are retried; a product is only reported as NOT_FOUND when store
-        misses outnumber errors, otherwise the record carries the last error so the data-quality
-        gate sees the outage instead of a pile of "stale" IDs.
+        When `store_hints` maps a product_id to the store that listed it during ID discovery, that
+        store is tried before falling back to `store_ids`. Any HTTP 429 pushes back a shared
+        cooldown so concurrent workers pause together instead of amplifying a retry storm.
         """
+        cooldown_until = 0.0
+
+        async def _get_with_cooldown(url: str) -> Response:
+            nonlocal cooldown_until
+            wait = cooldown_until - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            if stats is not None:
+                stats["requests"] = stats.get("requests", 0) + 1
+            resp = await self._get(session, url)
+            if resp.status == 429:
+                if stats is not None:
+                    stats["http_429"] = stats.get("http_429", 0) + 1
+                pause = min(cooldown_cap, max(resp.retry_after or 0.0, cooldown_base))
+                cooldown_until = max(cooldown_until, time.monotonic() + pause)
+            return resp
 
         async def fetch_one(product_id: str) -> dict:
+            hint = (
+                str(store_hints[product_id]) if store_hints and product_id in store_hints else None
+            )
+            candidates = (
+                [hint, *(s for s in store_ids if str(s) != hint)] if hint is not None else store_ids
+            )
             misses = errors = consecutive_errors = 0
             last_error = None
-            for store_id in store_ids:
+            for store_id in candidates:
                 url = f"{self.gateway}/api/stores/{store_id}/products/{product_id}"
-                resp = await request_with_retry(lambda url=url: self._get(session, url))
+                resp = await request_with_retry(lambda url=url: _get_with_cooldown(url), attempts=3)
                 if resp.status == 200 and isinstance(resp.data, dict) and resp.data.get("name"):
+                    if stats is not None and hint is not None and str(store_id) == hint:
+                        stats["hint_hits"] = stats.get("hint_hits", 0) + 1
                     return {
                         "product_id": product_id,
                         "store_id": store_id,
