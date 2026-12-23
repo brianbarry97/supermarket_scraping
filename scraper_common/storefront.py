@@ -98,7 +98,7 @@ class Storefront:
         store_hints: dict[str, str] | None = None,
         stats: dict[str, int] | None = None,
         cooldown_base: float = 5.0,
-        cooldown_cap: float = 30.0,
+        cooldown_cap: float = 300.0,
     ):
         """Return fetch_one(product_id): first store that has the product wins.
 
