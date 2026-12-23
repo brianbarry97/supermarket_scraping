@@ -245,3 +245,15 @@ def test_storefront_make_fetch_one_tracks_429_and_pauses(monkeypatch):
     assert rec["data"] == {"name": "OK"}
     assert stats == {"requests": 2, "http_429": 1}
     assert any(s > 0 for s in sleeps)
+
+
+def test_dunnes_and_supervalu_send_promotion_headers():
+    for rel_path, site in (
+        ("dunnes/dunnes_api.py", "https://www.dunnesstoresgrocery.com"),
+        ("supervalu/supervalu_api.py", "https://shop.supervalu.ie"),
+    ):
+        mod = _load(rel_path.replace("/", "_").replace(".py", ""), rel_path)
+        headers = mod.STOREFRONT.product_headers()
+        assert headers["x-site-host"] == site
+        assert headers["x-site-location"] == "HeadersBuilderInterceptor"
+        assert headers["x-shopping-mode"] == "11111111-1111-1111-1111-111111111111"
