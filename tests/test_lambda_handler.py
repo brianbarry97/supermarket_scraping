@@ -28,25 +28,30 @@ def test_tesco_chunks_get_reduced_resources_and_longer_timeout():
         }
 
 
-def test_other_retailers_keep_job_definition_resources():
+def test_other_retailers_get_reduced_default_resources():
     for retailer in ("aldi", "dunnes", "supervalu"):
         for kwargs in submitted(retailer):
-            assert "resourceRequirements" not in kwargs["containerOverrides"]
+            assert kwargs["containerOverrides"]["resourceRequirements"] == (
+                handler.DEFAULT_RESOURCE_REQUIREMENTS
+            )
             assert "timeout" not in kwargs
 
 
 def test_all_retailers_schedule_ids_before_scraper_chunks(monkeypatch):
-    submitted = []
+    submitted_jobs = []
 
     class FakeBatch:
         def submit_job(self, **kwargs):
-            submitted.append(kwargs)
+            submitted_jobs.append(kwargs)
             return {"jobId": kwargs["jobName"]}
 
     monkeypatch.setattr(handler.boto3, "client", lambda *a, **k: FakeBatch())
     handler.lambda_handler({}, None)
-    by_name = {j["jobName"]: j for j in submitted}
+    by_name = {j["jobName"]: j for j in submitted_jobs}
     for retailer in ("aldi", "tesco", "supervalu", "dunnes"):
         assert f"{retailer}-ids" in by_name
+        assert by_name[f"{retailer}-ids"]["containerOverrides"]["resourceRequirements"] == (
+            handler.DEFAULT_RESOURCE_REQUIREMENTS
+        )
         chunk = by_name[f"{retailer}-scraper-chunk0"]
         assert chunk["dependsOn"] == [{"jobId": f"{retailer}-ids", "type": "SEQUENTIAL"}]
