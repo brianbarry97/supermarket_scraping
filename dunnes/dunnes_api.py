@@ -24,6 +24,12 @@ STOREFRONT = Storefront(
         "Mozilla/5.0 (Windows NT 6.1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/45.0.2454.85 Safari/537.36",
     ],
     store_listing_user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+    # Without x-shopping-mode, /products/{id} omits SAVE/HALF PRICE promotions and returns pre-promo prices.
+    extra_headers={
+        "x-site-host": "https://www.dunnesstoresgrocery.com",
+        "x-site-location": "HeadersBuilderInterceptor",
+        "x-shopping-mode": "11111111-1111-1111-1111-111111111111",
+    },
 )
 
 
