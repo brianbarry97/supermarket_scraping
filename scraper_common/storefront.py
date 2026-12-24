@@ -97,19 +97,28 @@ class Storefront:
         *,
         store_hints: dict[str, str] | None = None,
         stats: dict[str, int] | None = None,
+        request_delay: float = 0.0,
         cooldown_base: float = 5.0,
         cooldown_cap: float = 300.0,
     ):
         """Return fetch_one(product_id): first store that has the product wins.
 
         When `store_hints` maps a product_id to the store that listed it during ID discovery, that
-        store is tried before falling back to `store_ids`. Any HTTP 429 pushes back a shared
-        cooldown so concurrent workers pause together instead of amplifying a retry storm.
+        store is tried before falling back to `store_ids`. `request_delay` paces every HTTP request
+        (including fallback store probes) so misses cannot trigger a burst of unpaced requests.
+        Any HTTP 429 pushes back a shared cooldown so concurrent workers pause together.
         """
         cooldown_until = 0.0
+        next_request_at = 0.0
 
         async def _get_with_cooldown(url: str) -> Response:
-            nonlocal cooldown_until
+            nonlocal cooldown_until, next_request_at
+            if request_delay:
+                now = time.monotonic()
+                slot = max(now, next_request_at)
+                next_request_at = slot + request_delay
+                if slot > now:
+                    await asyncio.sleep(slot - now)
             wait = cooldown_until - time.monotonic()
             if wait > 0:
                 await asyncio.sleep(wait)

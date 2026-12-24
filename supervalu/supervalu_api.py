@@ -41,14 +41,22 @@ async def scrape(cfg: RunConfig, storage: Storage) -> int:
     stores = STOREFRONT.stores_for_chunk(STOREFRONT.fetch_store_ids(), cfg.chunk_id)
     stats: dict[str, int] = {}
     async with aiohttp.ClientSession(timeout=REQUEST_TIMEOUT) as session:
-        fetch_one = STOREFRONT.make_fetch_one(session, stores, store_hints=store_hints, stats=stats)
+        fetch_one = STOREFRONT.make_fetch_one(
+            session,
+            stores,
+            store_hints=store_hints,
+            stats=stats,
+            request_delay=REQUEST_DELAY,
+        )
+        # Pass request_delay=0 here so make_fetch_one paces every HTTP request (including fallback
+        # store probes) exactly once without double-sleeping on hint hits.
         code = await run_scrape(
             cfg,
             storage,
             ids,
             fetch_one,
             concurrency=CONCURRENCY,
-            request_delay=REQUEST_DELAY,
+            request_delay=0,
         )
     logger.info(f"Gateway request stats: {stats}")
     return code

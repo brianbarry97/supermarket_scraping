@@ -257,3 +257,27 @@ def test_dunnes_and_supervalu_send_promotion_headers():
         assert headers["x-site-host"] == site
         assert headers["x-site-location"] == "HeadersBuilderInterceptor"
         assert headers["x-shopping-mode"] == "11111111-1111-1111-1111-111111111111"
+
+
+def test_storefront_make_fetch_one_paces_fallback_store_requests(monkeypatch):
+    from scraper_common.http import Response
+
+    sf = _make_storefront()
+    sleeps = []
+
+    async def fake_sleep(s):
+        sleeps.append(s)
+
+    async def fake_get(_session, url):
+        if "/stores/260/" in url:
+            return Response(200, data={"name": "Bread"})
+        return Response(404, error="HTTP 404")
+
+    monkeypatch.setattr("scraper_common.storefront.asyncio.sleep", fake_sleep)
+    with patch.object(Storefront, "_get", side_effect=fake_get):
+        fetch_one = sf.make_fetch_one(AsyncMock(), ["5550", "1708", "260"], request_delay=1.0)
+        rec = asyncio.run(fetch_one("p1"))
+
+    assert rec["store_id"] == "260" and rec["error"] is None
+    # 3 HTTP requests -> 2 pacing sleeps between fallback store probes.
+    assert len(sleeps) == 2 and all(s > 0 for s in sleeps)
