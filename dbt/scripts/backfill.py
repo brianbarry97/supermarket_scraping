@@ -81,7 +81,6 @@ def main() -> int:
     ap.add_argument("--end", required=True)
     ap.add_argument("--profiles-dir", required=True)
     ap.add_argument("--db", required=True, help="DuckDB file used by the profile (for stats)")
-    ap.add_argument("--parquet-prefix", required=True, help="local dir; never production S3")
     ap.add_argument("--project-dir", default="dbt")
     ap.add_argument("--dbt", default="dbt")
     ap.add_argument("--timeout", type=int, default=420, help="seconds per dbt attempt")
@@ -89,8 +88,6 @@ def main() -> int:
         "--resume", action="store_true", help="skip dates already recorded in backfill_stats"
     )
     a = ap.parse_args()
-    if a.parquet_prefix.startswith("s3://"):
-        sys.exit("refusing an S3 parquet prefix for a backfill")
 
     s3 = boto3.client("s3")
     have = {r: partitions(s3, r) for r in RETAILERS}
@@ -125,9 +122,7 @@ def main() -> int:
             print(f"{ds} skipped, no payload at all: {empty}", flush=True)
         if not present:
             continue
-        vars_ = json.dumps(
-            {"run_date": ds, "retailers": present, "parquet_output_prefix": a.parquet_prefix}
-        )
+        vars_ = json.dumps({"run_date": ds, "retailers": present})
         t0 = time.time()
         rc = None
         for _attempt in range(3):  # S3 reads occasionally stall for many minutes: cut and retry

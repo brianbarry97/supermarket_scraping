@@ -4,9 +4,9 @@ coalesce(list_contains({{ flags }}, '{{ tag }}'), false)
 {% endmacro %}
 
 
-{#- Title wording that claims no fat. Title must already be normalize_text()'d. -#}
+{#- Title wording that claims low or no fat. Title must already be normalize_text()'d. -#}
 {% macro low_fat_title_claim(title) %}
-({{ title }} LIKE '%fat free%' OR {{ title }} LIKE '%0 percent fat%')
+({{ title }} LIKE '%low fat%' OR {{ title }} LIKE '%fat free%' OR {{ title }} LIKE '%0 percent fat%')
 {% endmacro %}
 
 

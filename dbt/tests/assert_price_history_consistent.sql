@@ -18,7 +18,7 @@ WITH per_key AS (
 
 latest AS (
     SELECT supermarket, max(scraped_date) AS latest_scraped_date
-    FROM {{ ref('fct_product_price_daily') }}
+    FROM ({{ price_daily_all() }})
     GROUP BY supermarket
 )
 

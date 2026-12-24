@@ -9,11 +9,12 @@
     Aldi - aldi_is_own_brand: Aldi sells almost only own labels, so every product is own unless the seed lists its
       brand as third party (is_own_brand = false); a product with no brand is own too. -#}
 {% macro tesco_is_own_brand(brand_norm, brand_address_share, brand_address_n, override) %}
-coalesce(
-    {{ override }},
-    regexp_matches({{ brand_norm }}, '^(tesco|fandf)( |$)')
-    OR coalesce({{ brand_address_share }} >= 0.5 AND {{ brand_address_n }} >= 3, false)
-)
+CASE
+    WHEN {{ override }} IS NOT NULL THEN {{ override }}
+    WHEN {{ brand_norm }} IS NULL THEN NULL
+    ELSE regexp_matches({{ brand_norm }}, '^(tesco|fandf)( |$)')
+         OR coalesce({{ brand_address_share }} >= 0.5 AND {{ brand_address_n }} >= 3, false)
+END
 {% endmacro %}
 
 {% macro aldi_is_own_brand(override) %}

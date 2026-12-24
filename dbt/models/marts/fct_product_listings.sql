@@ -13,5 +13,8 @@ WITH unioned AS (
 
 -- Some early raw days contain the same id several times (re-scraped); keep one row, preferring
 -- one that has a price. A no-op on current data, where ids are unique.
-SELECT * FROM unioned
+SELECT
+    (supermarket || ':' || id)::VARCHAR AS product_key,
+    *
+FROM unioned
 QUALIFY ROW_NUMBER() OVER (PARTITION BY supermarket, id ORDER BY price IS NULL, price) = 1

@@ -15,6 +15,8 @@ unit_tests:
           - {id: a9, supermarket: aldi, title: "Caps", selling_size: "100g", price_display: "€1.00", is_sale: false, ingredients: "Ingredients per capsule - 5 billion cultures", is_product_available: true}
           - {id: a10, supermarket: aldi, title: "Bare", selling_size: "100g", price_display: "€1.00", is_sale: false, ingredients: "Ingredients", is_product_available: true}
           - {id: a11, supermarket: aldi, title: "Mid", selling_size: "100g", price_display: "€1.00", is_sale: false, ingredients: "Oats, Ingredients: Salt", is_product_available: true}
+          - {id: a12, supermarket: aldi, title: "Duvel 330ml Bottle", selling_size: "330ml", price_display: "€3.00", is_sale: false, is_product_available: true}
+          - {id: a13, supermarket: aldi, title: "Rainbow Lillies, Mix 5", price_display: "€3.99", is_sale: false, is_product_available: true}
           - {id: a3, supermarket: aldi, title: "Gone", selling_size: "1kg", price_display: "€1.00", is_sale: false, is_product_available: false}
       - input: ref('own_brand_overrides')
         format: sql
@@ -26,16 +28,18 @@ unit_tests:
           SELECT CAST(NULL AS VARCHAR) AS alias_key, CAST(NULL AS VARCHAR) AS canonical_key WHERE false
     expect:
       rows:
-        - {id: a1, price: 1.99, was_price: 2.49, selling_size: 1.5, unit: l, unit_qty_normalised: 1.5, unit_normalised: l, price_per_unit_normalised: 1.33, is_discount: true, ingredients: null}
-        - {id: a2, price: 3.0, selling_size: 200.0, unit: g, unit_qty_normalised: 0.2, unit_normalised: kg, price_per_unit_normalised: 15.0, is_discount: false, ingredients: Milk}
-        - {id: a7, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: "Sugar, Cocoa"}
-        - {id: a8, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: Sugar}
-        - {id: a9, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: "Ingredients per capsule - 5 billion cultures"}
-        - {id: a10, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: null}
-        - {id: a11, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: "Oats, Ingredients: Salt"}
-        - {id: a4, selling_size: 20.0, price: 2.0, is_discount: false, price_per_unit_normalised: 0.1, unit: m, unit_qty_normalised: 20.0, unit_normalised: m}
-        - {id: a6, selling_size: 20.0, price: 15.0, is_discount: false, unit: v, unit_qty_normalised: 1.0, unit_normalised: each, price_per_unit_normalised: 15.0}
-        - {id: a5, selling_size: 6.0, price: 3.0, is_discount: false, unit: pack, unit_qty_normalised: 6.0, unit_normalised: each, price_per_unit_normalised: 0.5}
+        - {id: a1, price: 1.99, was_price: 2.49, selling_size: 1.5, unit: l, unit_qty_normalised: 1.5, unit_normalised: l, price_per_unit_normalised: 1.33, is_discount: true, ingredients: null, title_cleaned: "milk"}
+        - {id: a2, price: 3.0, selling_size: 200.0, unit: g, unit_qty_normalised: 0.2, unit_normalised: kg, price_per_unit_normalised: 15.0, is_discount: false, ingredients: Milk, title_cleaned: "cheese"}
+        - {id: a7, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: "Sugar, Cocoa", title_cleaned: "choc"}
+        - {id: a8, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: Sugar, title_cleaned: "choc 2"}
+        - {id: a9, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: "Ingredients per capsule - 5 billion cultures", title_cleaned: "caps"}
+        - {id: a10, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: null, title_cleaned: "bare"}
+        - {id: a11, is_discount: false, price: 1.0, selling_size: 100.0, unit: g, unit_qty_normalised: 0.1, unit_normalised: kg, price_per_unit_normalised: 10.0, ingredients: "Oats, Ingredients: Salt", title_cleaned: "mid"}
+        - {id: a4, selling_size: 20.0, price: 2.0, is_discount: false, price_per_unit_normalised: 0.1, unit: m, unit_qty_normalised: 20.0, unit_normalised: m, title_cleaned: "foil"}
+        - {id: a6, selling_size: 20.0, price: 15.0, is_discount: false, unit: v, unit_qty_normalised: 1.0, unit_normalised: each, price_per_unit_normalised: 15.0, title_cleaned: "20v battery charger"}
+        - {id: a5, selling_size: 6.0, price: 3.0, is_discount: false, unit: pack, unit_qty_normalised: 6.0, unit_normalised: each, price_per_unit_normalised: 0.5, title_cleaned: "apples"}
+        - {id: a12, is_discount: false, price: 3.0, selling_size: 330.0, unit: ml, unit_qty_normalised: 0.33, unit_normalised: l, price_per_unit_normalised: 9.09, title_cleaned: "duvel bottle"}
+        - {id: a13, is_discount: false, price: 3.99, selling_size: 5.0, unit: "", unit_qty_normalised: 1.0, unit_normalised: each, price_per_unit_normalised: 3.99, title_cleaned: "rainbow lillies mix 5"}
 
   - name: int_tesco_price_cut_vs_multibuy_and_units
     description: Only price_cut promotions replace price/was_price; units normalise to kg/l; low-fat and organic derive from several signals.
@@ -70,14 +74,20 @@ unit_tests:
           SELECT 'v1' AS id, 'supervalu' AS supermarket, 'Oat Drink Sugar Free' AS title, CAST(NULL AS VARCHAR) AS brand, CAST(1 AS DOUBLE) AS quantity, 'l' AS unit, CAST(NULL AS DOUBLE) AS unit_price, CAST(NULL AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS was_price, CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date, CAST(NULL AS DATE) AS discount_start_date, CAST(NULL AS DATE) AS discount_end_date, CAST(NULL AS VARCHAR) AS promotion_description, CAST(NULL AS VARCHAR) AS promotion_type, 'Free From' AS category_1, 'Free From' AS category_2, 'Dairy Free' AS category_3, CAST(NULL AS VARCHAR) AS category_4, CAST(NULL AS VARCHAR) AS item_description, CAST(NULL AS VARCHAR) AS ingredients, CAST('{"Milk": "Contains", "Egg": "May Contain, traces"}' AS JSON) AS allergy_advice, ['Gluten free', 'Organic', 'Halal'] AS dietary_flags, ['Gluten Free'] AS dietary_ext, CAST(NULL AS BOOLEAN) AS is_vegan, CAST(NULL AS BOOLEAN) AS is_vegetarian, CAST(NULL AS BOOLEAN) AS is_gluten_free, CAST(NULL AS DOUBLE) AS fat_per_100g, CAST(NULL AS VARCHAR) AS image_url, CAST(NULL AS BOOLEAN) AS is_product_available, CAST(NULL AS BOOLEAN) AS is_discount, CAST(NULL AS BOOLEAN) AS is_promotion, CAST(NULL AS BOOLEAN) AS is_own_brand, CAST(NULL AS DATE) AS scraped_date
           UNION ALL
           SELECT 'v2' AS id, 'supervalu' AS supermarket, 'Chicken' AS title, CAST(NULL AS VARCHAR) AS brand, CAST(500 AS DOUBLE) AS quantity, 'g' AS unit, CAST(NULL AS DOUBLE) AS unit_price, CAST(NULL AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS was_price, CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date, CAST(NULL AS DATE) AS discount_start_date, CAST(NULL AS DATE) AS discount_end_date, CAST(NULL AS VARCHAR) AS promotion_description, CAST(NULL AS VARCHAR) AS promotion_type, 'Meat' AS category_1, CAST(NULL AS VARCHAR) AS category_2, CAST(NULL AS VARCHAR) AS category_3, CAST(NULL AS VARCHAR) AS category_4, CAST(NULL AS VARCHAR) AS item_description, CAST(NULL AS VARCHAR) AS ingredients, CAST(NULL AS JSON) AS allergy_advice, CAST(NULL AS VARCHAR[]) AS dietary_flags, CAST(NULL AS VARCHAR[]) AS dietary_ext, true AS is_vegan, CAST(NULL AS BOOLEAN) AS is_vegetarian, CAST(NULL AS BOOLEAN) AS is_gluten_free, CAST(2.5 AS DOUBLE) AS fat_per_100g, CAST(NULL AS VARCHAR) AS image_url, CAST(NULL AS BOOLEAN) AS is_product_available, CAST(NULL AS BOOLEAN) AS is_discount, CAST(NULL AS BOOLEAN) AS is_promotion, CAST(NULL AS BOOLEAN) AS is_own_brand, CAST(NULL AS DATE) AS scraped_date
+          UNION ALL
+          SELECT 'v3' AS id, 'supervalu' AS supermarket, 'SuperValu Low Fat Milk (1 L)' AS title, 'SuperValu' AS brand, CAST(1 AS DOUBLE) AS quantity, 'l' AS unit, CAST(NULL AS DOUBLE) AS unit_price, CAST(1.2 AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS was_price, CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date, CAST(NULL AS DATE) AS discount_start_date, CAST(NULL AS DATE) AS discount_end_date, CAST(NULL AS VARCHAR) AS promotion_description, CAST(NULL AS VARCHAR) AS promotion_type, 'Milk' AS category_1, CAST(NULL AS VARCHAR) AS category_2, CAST(NULL AS VARCHAR) AS category_3, CAST(NULL AS VARCHAR) AS category_4, CAST(NULL AS VARCHAR) AS item_description, CAST(NULL AS VARCHAR) AS ingredients, CAST(NULL AS JSON) AS allergy_advice, CAST(NULL AS VARCHAR[]) AS dietary_flags, CAST(NULL AS VARCHAR[]) AS dietary_ext, CAST(NULL AS BOOLEAN) AS is_vegan, CAST(NULL AS BOOLEAN) AS is_vegetarian, CAST(NULL AS BOOLEAN) AS is_gluten_free, CAST(NULL AS DOUBLE) AS fat_per_100g, CAST(NULL AS VARCHAR) AS image_url, true AS is_product_available, false AS is_discount, false AS is_promotion, true AS is_own_brand, CAST(NULL AS DATE) AS scraped_date
+          UNION ALL
+          SELECT 'v4' AS id, 'supervalu' AS supermarket, CAST(NULL AS VARCHAR) AS title, CAST(NULL AS VARCHAR) AS brand, CAST(NULL AS DOUBLE) AS quantity, CAST(NULL AS VARCHAR) AS unit, CAST(NULL AS DOUBLE) AS unit_price, CAST(NULL AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS was_price, CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date, CAST(NULL AS DATE) AS discount_start_date, CAST(NULL AS DATE) AS discount_end_date, CAST(NULL AS VARCHAR) AS promotion_description, CAST(NULL AS VARCHAR) AS promotion_type, CAST(NULL AS VARCHAR) AS category_1, CAST(NULL AS VARCHAR) AS category_2, CAST(NULL AS VARCHAR) AS category_3, CAST(NULL AS VARCHAR) AS category_4, CAST(NULL AS VARCHAR) AS item_description, CAST(NULL AS VARCHAR) AS ingredients, CAST(NULL AS JSON) AS allergy_advice, CAST(NULL AS VARCHAR[]) AS dietary_flags, CAST(NULL AS VARCHAR[]) AS dietary_ext, CAST(NULL AS BOOLEAN) AS is_vegan, CAST(NULL AS BOOLEAN) AS is_vegetarian, CAST(NULL AS BOOLEAN) AS is_gluten_free, CAST(NULL AS DOUBLE) AS fat_per_100g, CAST(NULL AS VARCHAR) AS image_url, CAST(NULL AS BOOLEAN) AS is_product_available, CAST(NULL AS BOOLEAN) AS is_discount, CAST(NULL AS BOOLEAN) AS is_promotion, CAST(NULL AS BOOLEAN) AS is_own_brand, CAST(NULL AS DATE) AS scraped_date
       - input: ref('brand_aliases')
         format: sql
         rows: |
           SELECT CAST(NULL AS VARCHAR) AS alias_key, CAST(NULL AS VARCHAR) AS canonical_key WHERE false
     expect:
       rows:
-        - {id: v1, is_gluten_free: true, is_organic: true, is_halal: true, is_dairy_free: true, is_sugar_free: true, is_vegan: false}
-        - {id: v2, is_vegan: true, is_gluten_free: false, is_organic: false, is_low_fat: true, is_dairy_free: false, is_sugar_free: false, has_no_added_sugar: false, unit_normalised: kg, unit_qty_normalised: 0.5}
+        - {id: v1, is_gluten_free: true, is_organic: true, is_halal: true, is_dairy_free: true, is_sugar_free: true, is_vegan: false, is_low_fat: false, has_no_added_sugar: false, unit_normalised: l, unit_qty_normalised: 1.0, title_cleaned: "oat drink sugar free"}
+        - {id: v2, is_vegan: true, is_gluten_free: false, is_organic: false, is_low_fat: true, is_dairy_free: false, is_sugar_free: false, has_no_added_sugar: false, unit_normalised: kg, unit_qty_normalised: 0.5, title_cleaned: "chicken"}
+        - {id: v3, is_vegan: false, is_gluten_free: false, is_organic: false, is_low_fat: true, is_dairy_free: false, is_sugar_free: false, has_no_added_sugar: false, unit_normalised: l, unit_qty_normalised: 1.0, title_cleaned: "supervalu low fat milk"}
+        - {id: v4, is_vegan: null, is_vegetarian: null, is_gluten_free: null, is_organic: null, is_low_fat: null, is_dairy_free: null, is_sugar_free: null, has_no_added_sugar: null, unit_normalised: each, unit_qty_normalised: 1.0, title_cleaned: null}
 
   - name: int_tesco_ingredients_label_stripped
     description: The "INGREDIENTS:" label inside the HTML of a raw list element (first or later) is dropped, plain words are kept.
@@ -88,9 +98,9 @@ unit_tests:
         rows: |
           SELECT
             i.id, 'tesco' AS supermarket, CAST(NULL AS VARCHAR) AS title, CAST(NULL AS VARCHAR) AS brand,
-            CAST(1 AS FLOAT) AS quantity, 'sngl' AS unit, CAST(NULL AS DOUBLE) AS unit_price, CAST(NULL AS VARCHAR) AS unit_of_measure,
-            CAST(2.0 AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS promotion_price, CAST(NULL AS DOUBLE) AS price_before_discount,
-            CAST(NULL AS DOUBLE) AS price_after_discount, CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date,
+            CAST(1 AS DOUBLE) AS quantity, 'sngl' AS unit, CAST(NULL AS DOUBLE) AS unit_price,
+            CAST(2.0 AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS promotion_price,
+            CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date,
             CAST(NULL AS VARCHAR) AS promotion_description, CAST(NULL AS VARCHAR) AS promotion_type,
             CAST(NULL AS VARCHAR) AS category_1, CAST(NULL AS VARCHAR) AS category_2, CAST(NULL AS VARCHAR) AS category_3, CAST(NULL AS VARCHAR) AS category_4,
             CAST(NULL AS VARCHAR[]) AS item_description, i.ingredients,
@@ -131,9 +141,9 @@ unit_tests:
         rows: |
           SELECT
             i.id, 'tesco' AS supermarket, CAST(NULL AS VARCHAR) AS title, i.brand,
-            CAST(1 AS FLOAT) AS quantity, 'sngl' AS unit, CAST(NULL AS DOUBLE) AS unit_price, CAST(NULL AS VARCHAR) AS unit_of_measure,
-            CAST(2.0 AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS promotion_price, CAST(NULL AS DOUBLE) AS price_before_discount,
-            CAST(NULL AS DOUBLE) AS price_after_discount, CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date,
+            CAST(1 AS DOUBLE) AS quantity, 'sngl' AS unit, CAST(NULL AS DOUBLE) AS unit_price,
+            CAST(2.0 AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS promotion_price,
+            CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date,
             CAST(NULL AS VARCHAR) AS promotion_description, CAST(NULL AS VARCHAR) AS promotion_type,
             CAST(NULL AS VARCHAR) AS category_1, CAST(NULL AS VARCHAR) AS category_2, CAST(NULL AS VARCHAR) AS category_3, CAST(NULL AS VARCHAR) AS category_4,
             CAST(NULL AS VARCHAR[]) AS item_description, CAST(NULL AS VARCHAR[]) AS ingredients,
@@ -149,7 +159,8 @@ unit_tests:
             ('l1', 'Lego', true),
             ('m1', 'Mixed Co', true), ('m2', 'Mixed Co', false), ('m3', 'Mixed Co', false),
             ('p1', 'Paperchase', true), ('p2', 'Paperchase', true), ('p3', 'Paperchase', true),
-            ('c1', 'Cadbury', false)
+            ('c1', 'Cadbury', false),
+            ('n1', NULL, true), ('n2', NULL, true), ('n3', NULL, true)
           ) AS i(id, brand, has_tesco_address)
       - input: ref('own_brand_overrides')
         rows:
@@ -175,6 +186,9 @@ unit_tests:
         - {id: p2, is_own_brand: false}
         - {id: p3, is_own_brand: false}
         - {id: c1, is_own_brand: false}
+        - {id: n1, is_own_brand: null}
+        - {id: n2, is_own_brand: null}
+        - {id: n3, is_own_brand: null}
 
   - name: int_aldi_own_brand_rules
     description: >
@@ -214,9 +228,9 @@ unit_tests:
         rows: |
           SELECT
             i.id, 'tesco' AS supermarket, CAST(NULL AS VARCHAR) AS title, i.brand,
-            CAST(1 AS FLOAT) AS quantity, 'sngl' AS unit, CAST(NULL AS DOUBLE) AS unit_price, CAST(NULL AS VARCHAR) AS unit_of_measure,
-            CAST(2.0 AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS promotion_price, CAST(NULL AS DOUBLE) AS price_before_discount,
-            CAST(NULL AS DOUBLE) AS price_after_discount, CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date,
+            CAST(1 AS DOUBLE) AS quantity, 'sngl' AS unit, CAST(NULL AS DOUBLE) AS unit_price,
+            CAST(2.0 AS DOUBLE) AS price, CAST(NULL AS DOUBLE) AS promotion_price,
+            CAST(NULL AS DATE) AS promotion_start_date, CAST(NULL AS DATE) AS promotion_end_date,
             CAST(NULL AS VARCHAR) AS promotion_description, CAST(NULL AS VARCHAR) AS promotion_type,
             CAST(NULL AS VARCHAR) AS category_1, CAST(NULL AS VARCHAR) AS category_2, CAST(NULL AS VARCHAR) AS category_3, CAST(NULL AS VARCHAR) AS category_4,
             CAST(NULL AS VARCHAR[]) AS item_description, CAST(NULL AS VARCHAR[]) AS ingredients,
@@ -286,13 +300,41 @@ unit_tests:
             CAST(NULL AS BOOLEAN) AS is_organic, CAST(NULL AS BOOLEAN) AS is_low_fat, CAST(NULL AS DOUBLE) AS fat_per_100g,
             CAST(NULL AS VARCHAR) AS image_url, true AS is_product_available, false AS is_discount, false AS is_promotion,
             CAST(NULL AS BOOLEAN) AS is_own_brand, CURRENT_DATE AS scraped_date
+          UNION ALL
+          SELECT
+            'd2', 'dunnes', 'Olbas Inhaler Nasal Stick 695mg', 'Olbas',
+            695.0, 'mg', 0.01, 8.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, false, false, NULL, CURRENT_DATE
+          UNION ALL
+          SELECT
+            'd3', 'dunnes', 'Cherry Blossom Flat Lace White 120cm', 'Cherry Blossom',
+            120.0, 'cm', 0.02, 2.75, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, false, false, NULL, CURRENT_DATE
+          UNION ALL
+          SELECT
+            'd4', 'dunnes', 'Dunnes Stores Irish Low Fat Milk 1.75L', 'Dunnes',
+            1.75, 'l', 1.0, 1.75, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL, NULL, NULL, NULL, true, false, false, true, CURRENT_DATE
+          UNION ALL
+          SELECT
+            'd5', 'dunnes', NULL, NULL,
+            NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL, NULL,
+            NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, CURRENT_DATE
       - input: ref('brand_aliases')
         format: sql
         rows: |
           SELECT CAST(NULL AS VARCHAR) AS alias_key, CAST(NULL AS VARCHAR) AS canonical_key WHERE false
     expect:
       rows:
-        - {id: d1, ingredients: "Wheat Flour, Water", is_gluten_free: true, is_kosher: true, is_halal: false}
+        - {id: d1, ingredients: "Wheat Flour, Water", is_gluten_free: true, is_low_fat: false, is_kosher: true, is_halal: false, unit_qty_normalised: 1.0, unit_normalised: kg, price_per_unit_normalised: null, title_cleaned: "bread"}
+        - {id: d2, ingredients: null, is_gluten_free: false, is_low_fat: false, is_kosher: null, is_halal: null, unit_qty_normalised: 1.0, unit_normalised: each, price_per_unit_normalised: 8.0, title_cleaned: "olbas inhaler nasal stick 695mg"}
+        - {id: d3, ingredients: null, is_gluten_free: false, is_low_fat: false, is_kosher: null, is_halal: null, unit_qty_normalised: 1.2, unit_normalised: m, price_per_unit_normalised: 2.29, title_cleaned: "cherry blossom flat lace white 120cm"}
+        - {id: d4, ingredients: null, is_gluten_free: false, is_low_fat: true, is_kosher: null, is_halal: null, unit_qty_normalised: 1.75, unit_normalised: l, price_per_unit_normalised: 1.0, title_cleaned: "dunnes stores irish low fat milk"}
+        - {id: d5, ingredients: null, is_gluten_free: null, is_low_fat: null, is_kosher: null, is_halal: null, unit_qty_normalised: 1.0, unit_normalised: each, price_per_unit_normalised: null, title_cleaned: null}
 
   - name: int_tesco_count_units_per_item_price
     description: Counted units give per-item prices (4 dp); a title pack count that disagrees with the quantity falls back to 1.0; no quantity gives 1.0.

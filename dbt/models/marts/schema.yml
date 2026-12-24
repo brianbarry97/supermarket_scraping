@@ -3,7 +3,7 @@ version: 2
 models:
   - name: fct_product_listings
     description: >
-      One row per retailer product per dbt run, unioning int_tesco, int_dunnes, int_supervalu and int_aldi. The final table for analysis; also the input to the price snapshot.
+      One row per retailer product per dbt run, unioning int_tesco, int_dunnes, int_supervalu and int_aldi. The final table for analysis; also feeds fct_product_price_daily.
     config:
       contract:
         enforced: true
@@ -17,6 +17,14 @@ models:
           arguments:
             columns: [supermarket, id]
     columns:
+      - name: product_key
+        description: "{{ doc('col_product_key') }}"
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - not_null
+          - unique
       - name: id
         description: "{{ doc('col_id') }}"
         data_type: varchar
@@ -234,7 +242,7 @@ models:
     description: >
       Price history as slowly-changing versions, derived from fct_product_price_daily (replaces the
       dbt snapshot scd_product_prices). A new row starts on the first scrape date where price,
-      was_price or unit_price changed. is_current marks the latest version; is_active says the
+      was_price, unit_price or is_promotion changed. is_current marks the latest version; is_active says the
       product was seen on the retailer's latest loaded day (var active_grace_days, per retailer, tolerates
       missed days). Current prices of live products: WHERE is_current AND is_active.
     config:

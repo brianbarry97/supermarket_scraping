@@ -39,9 +39,7 @@ class MLConfig:
     def from_env(cls) -> MLConfig:
         return cls(
             store=os.environ.get("EMBEDDINGS_STORE", "embedding_store"),
-            catalogue=os.environ.get(
-                "CATALOGUE_URI", f"s3://{BUCKET}/processed/all_supermarket_products.parquet"
-            ),
+            catalogue=os.environ.get("CATALOGUE_URI", f"s3://{BUCKET}/mart/product_listings"),
             chunk_rows=int(os.environ.get("CHUNK_ROWS", "1024")),
             image_concurrency=int(os.environ.get("IMAGE_CONCURRENCY", "4")),
             image_delay=float(os.environ.get("IMAGE_DELAY", "0.25")),

@@ -8,8 +8,16 @@ from ml_common.storage import Storage
 
 
 def _read(uri: str, columns: list[str]) -> pl.DataFrame:
-    root, name = posixpath.split(uri)
-    return Storage(root or ".").read_parquet(name, columns=columns)
+    if uri.endswith(".parquet"):
+        root, name = posixpath.split(uri)
+        return Storage(root or ".").read_parquet(name, columns=columns)
+    store = Storage(uri)
+    files = [k for k in store.list("") if k.endswith(".parquet")]
+    if not files:
+        raise FileNotFoundError(f"no parquet files under catalogue URI {uri}")
+    return pl.concat(
+        [store.read_parquet(k, columns=columns) for k in files], how="diagonal_relaxed"
+    )
 
 
 def load_catalogue(uri: str, spec: EmbeddingSpec, store: Storage) -> pl.DataFrame:

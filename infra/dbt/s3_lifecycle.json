@@ -63,6 +63,26 @@
       }
     },
     {
+      "ID": "noncurrent-expire-serving-3d",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "serving/"
+      },
+      "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 3
+      }
+    },
+    {
+      "ID": "noncurrent-expire-ml-3d",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "ml/"
+      },
+      "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 3
+      }
+    },
+    {
       "ID": "clean-expired-delete-markers",
       "Status": "Enabled",
       "Filter": {

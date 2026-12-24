@@ -1,23 +1,16 @@
-"""Batch entrypoint: embed the catalogue rows each text spec is missing, append them to the S3 store.
+"""Batch entrypoint: embed missing catalogue rows, compact current.parquet, build serving.duckdb.
 
-Runs after the dbt job (EventBridge rule on its SUCCEEDED state change, infra/embed-batch.yaml), so
-it is idempotent and cheap when nothing changed: `run_embed` diffs the catalogue against the store
-and only calls the embedder for pending rows, and the model is loaded on that first call, so a
-no-op run never imports torch or downloads a model.
+Submitted directly by `infra/dbt/run_dbt.py` only when a dbt build published new mart data.
+`run_embed` diffs the catalogue (`mart/product_listings`) against the store and only loads torch
+and the model when pending rows exist. After embedding, each spec's parts are compacted into a
+single fixed-size `current.parquet`, and `build_serving_db` publishes a fresh DuckDB 2.0
+`serving/supermarket.duckdb` (products + BM25 FTS index + price_history + embeddings).
 
-Env: EMBEDDINGS_STORE (required, `s3://bucket/ml`; unset would silently write to the container's
-disk), CATALOGUE_URI (default the dbt-written processed parquet), EMBED_SPECS (comma list of text specs,
-default `gemma2-text,harrier-title`), CHUNK_ROWS (rows per appended part, default 1024),
-EMBED_MAX_FAILURE_RATE (default 0.05) with EMBED_MIN_FAILURES (default 3): a spec fails when both
-are exceeded, TORCH_THREADS (default CPU count; Fargate may report the host's CPUs, so the job
-definition sets it), EMBED_LIMIT (smoke-test cap on rows per spec), RUN_DATE (default today UTC),
-SNS_TOPIC_ARN (optional), LOCK_MAX_AGE_MINUTES (default 30; the lock is refreshed before every
-chunk, so only a killed job's lock goes stale).
-
-State under the store root: `_state/LOCK` and `_run_summary/<date>_<spec>.json`. A held lock means
-another run is embedding; this run exits 0 quietly (the holder's catalogue read may predate the
-latest dbt build, so the next trigger picks those rows up). Exits 1 when a spec failed.
-Draft, not deployed.
+Env: EMBEDDINGS_STORE (required, `s3://bucket/ml`), CATALOGUE_URI (default `s3://bucket/mart/product_listings`),
+MART_PREFIX (default `s3://bucket/mart`), SERVING_DB_URI (optional; when set and SKIP_SERVING_DB!=1,
+builds and uploads serving/supermarket.duckdb), EMBED_SPECS (comma list of text specs, default `gemma2-text`),
+CHUNK_ROWS (default 1024), EMBED_MAX_FAILURE_RATE (default 0.05) with EMBED_MIN_FAILURES (default 3),
+TORCH_THREADS, EMBED_LIMIT, RUN_DATE (default today UTC), SNS_TOPIC_ARN (optional), LOCK_MAX_AGE_MINUTES (default 30).
 """
 
 import gc
@@ -35,15 +28,16 @@ import boto3
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root: ml_common, scraper_common
 
 from ml_common.catalogue import load_catalogue  # noqa: E402
-from ml_common.config import MLConfig, setup_logging  # noqa: E402
+from ml_common.config import BUCKET, MLConfig, setup_logging  # noqa: E402
 from ml_common.pipeline import run_embed  # noqa: E402
 from ml_common.specs import EmbeddingSpec, get_spec  # noqa: E402
 from ml_common.storage import Storage as StoreStorage  # noqa: E402
+from ml_common.table import CURRENT, compact_current, part_keys  # noqa: E402
 from scraper_common.storage import Storage  # noqa: E402
 
 logger = logging.getLogger("embed")
 
-DEFAULT_SPECS = "gemma2-text,harrier-title"
+DEFAULT_SPECS = "gemma2-text"
 
 
 def alert(subject: str, body: str) -> None:
@@ -151,6 +145,11 @@ def embed_spec(spec, cfg, store, lock, make_embedder, run_date, limit) -> dict:
         float(os.environ.get("EMBED_MAX_FAILURE_RATE", "0.05")),
         int(os.environ.get("EMBED_MIN_FAILURES", "3")),
     )
+    compacted_rows = None
+    uncompacted = [k for k in part_keys(store, spec) if not k.endswith("/" + CURRENT)]
+    if not failures and (result.embedded > 0 or uncompacted):
+        lock.touch()
+        compacted_rows = compact_current(store, spec)
     return {
         "spec": spec.name,
         "spec_id": spec.spec_id,
@@ -162,6 +161,7 @@ def embed_spec(spec, cfg, store, lock, make_embedder, run_date, limit) -> dict:
         "pending": result.pending,
         "embedded": result.embedded,
         "failed": result.failed,
+        "compacted_rows": compacted_rows,
         "model_loaded": lazy.loaded,
         "model_load_seconds": round(lazy.load_seconds, 1),
         "duration_seconds": round(time.perf_counter() - started, 1),
@@ -180,7 +180,7 @@ def write_summary(state: Storage, prefix: str, summary: dict) -> None:
     state.put_json(summary_key, summary)
 
 
-def main(make_embedder=load_embedder) -> int:
+def main(make_embedder=load_embedder, serving_builder=None) -> int:
     setup_logging("embed")
     cfg = MLConfig.from_env()
     store_uri = os.environ["EMBEDDINGS_STORE"]
@@ -238,7 +238,24 @@ def main(make_embedder=load_embedder) -> int:
     if errors:
         alert(f"embed FAILED for {run_date}", "\n".join([*errors, "", *lines]))
         return 1
-    if any(s["embedded"] for s in summaries):  # a no-op run (most slots) stays quiet
+
+    serving_uri = os.environ.get("SERVING_DB_URI")
+    if serving_uri and os.environ.get("SKIP_SERVING_DB") != "1":
+        if serving_builder is None:
+            from build_serving_db import build_serving_db as serving_builder
+        mart_prefix = os.environ.get("MART_PREFIX", f"s3://{BUCKET}/mart")
+        try:
+            serving_counts = serving_builder(mart_prefix, store_uri, specs, serving_uri)
+            lines.append(f"serving.duckdb: {serving_counts}")
+        except Exception as e:
+            traceback.print_exc()
+            alert(
+                f"embed FAILED for {run_date} (serving.duckdb)",
+                "\n".join([f"{type(e).__name__}: {e}", "", *lines]),
+            )
+            return 1
+
+    if any(s["embedded"] for s in summaries) or serving_uri:
         alert(f"embed OK for {run_date}", "\n".join(lines))
     else:
         print(f"{run_date}: nothing to embed", *lines, sep="\n")

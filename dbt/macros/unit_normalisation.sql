@@ -15,12 +15,14 @@ COALESCE(
     Counting units (unit NULL, or listed in count_units) use the retailer's item count as the
     quantity, so price_per_unit_normalised is a per-item price (sheets, tablets, wipes included).
     Accuracy over coverage: if the title states a pack count that differs from that quantity, the
-    quantity is not trusted and the result is 1.0 (price per pack). Any other unit (m2 area, voltage,
-    bare numbers) is 1.0. Pass title (normalised) to enable the title check. -#}
+    quantity is not trusted and the result is 1.0 (price per pack). Genuine 'mg' (active-ingredient
+    dosages such as nasal sticks) and other non-comparable units (m2 area, voltage, bare numbers)
+    fall through to 1.0 ('each'); Tesco's mislabelled 'MG' pack sizes are corrected in stg_tesco.
+    Pass title (normalised) to enable the title check. -#}
 {% macro unit_qty_normalised(unit, qty, title=none, count_units=['sht', 'sngl', 'prs']) %}
 CASE
-    WHEN {{ unit }} IN ('g', 'mg', 'ml') THEN {{ qty }} / 1000.0
-    WHEN {{ unit }} = 'cl' THEN {{ qty }} / 100.0
+    WHEN {{ unit }} IN ('g', 'ml') THEN {{ qty }} / 1000.0
+    WHEN {{ unit }} IN ('cl', 'cm') THEN {{ qty }} / 100.0
     WHEN {{ unit }} IN ('kg', 'l', 'm', 'litre', 'litres') THEN {{ qty }}
     WHEN {{ unit }} IS NULL OR {{ unit }} IN ({{ count_units | map('tojson') | join(', ') | replace('"', "'") }}) THEN
         {% if title is not none %}
@@ -38,12 +40,12 @@ END
 CASE {{ unit }}
     WHEN 'g' THEN 'kg'
     WHEN 'kg' THEN 'kg'
-    WHEN 'mg' THEN 'l'
     WHEN 'ml' THEN 'l'
     WHEN 'cl' THEN 'l'
     WHEN 'l' THEN 'l'
     WHEN 'litre' THEN 'l'
     WHEN 'litres' THEN 'l'
+    WHEN 'cm' THEN 'm'
     WHEN 'm' THEN 'm'
     ELSE 'each'
 END

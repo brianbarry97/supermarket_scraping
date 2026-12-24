@@ -17,6 +17,9 @@ RUN pip install --no-cache-dir -r infra/embed/requirements.txt
 
 COPY scraper_common/ scraper_common/
 COPY ml_common/ ml_common/
-COPY infra/embed/run_embed.py infra/embed/run_embed.py
+COPY infra/embed/*.py infra/embed/
+
+# Pre-install the DuckDB extensions needed to build serving/supermarket.duckdb with BM25 FTS
+RUN python -c "import duckdb; c=duckdb.connect(); [c.execute(f'INSTALL {e}') for e in ('httpfs','aws','fts')]"
 
 CMD ["python", "infra/embed/run_embed.py"]

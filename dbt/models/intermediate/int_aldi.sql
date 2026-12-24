@@ -3,15 +3,22 @@ WITH stg AS (
         *,
         COALESCE(selling_size, price_comparison_display, title) AS size_text
     FROM {{ ref('stg_aldi') }}
+    -- Unlike Tesco/SuperValu/Dunnes (whose unavailable items keep full prices and categories),
+    -- Aldi's unavailable rows are delisted stubs with 100% NULL price and category, so drop them.
     WHERE is_product_available IS TRUE
 ),
 
 -- Aldi has no structured pack size, so quantity and unit are parsed from free text.
+-- unit_raw deliberately stays '' (not NULL) when no unit letter follows the number: that keeps
+-- variant labels like "Rainbow Lillies, Mix 1..5" falling through to 1.0 ('each') instead of
+-- being mistaken for a counted pack size.
 parsed AS (
     SELECT
         *,
         TRY_CAST(REGEXP_EXTRACT(size_text, '(\d+\.?\d*)') AS DOUBLE) AS selling_qty,
-        LOWER(REGEXP_EXTRACT(size_text, '(\d+\.?\d*)\s*([a-zA-Z]+)', 2)) AS unit_raw
+        LOWER(REGEXP_EXTRACT(size_text, '(\d+\.?\d*)\s*([a-zA-Z]+)', 2)) AS unit_raw,
+        {{ parse_price('price_display') }} AS price,
+        {{ parse_price('was_price_display') }} AS was_price
     FROM stg
 ),
 
@@ -43,7 +50,7 @@ SELECT
     id,
     supermarket,
     title_norm AS title,
-    {{ clean_title('title') }} AS title_cleaned,
+    {{ clean_title('title_norm') }} AS title_cleaned,
     brand_norm AS brand,
     brand_key AS brand_key,
     {{ aldi_is_own_brand('override_own_brand') }}::BOOLEAN AS is_own_brand,
@@ -54,8 +61,8 @@ SELECT
     CAST(NULL AS VARCHAR) AS category_4,
     is_sale AS is_discount,
     CAST(NULL AS BOOLEAN) AS is_promotion,
-    {{ parse_price('price_display') }} AS price,
-    {{ parse_price('was_price_display') }} AS was_price,
+    price,
+    was_price,
     selling_qty AS selling_size,
     unit_raw AS unit,
     unit_qty_normalised,

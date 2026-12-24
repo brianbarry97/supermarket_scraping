@@ -12,7 +12,7 @@
 
 {% docs col_brand_key %}Cross-retailer brand identity: the brand with all spaces removed, then mapped through the reviewed seeds/brand_aliases (e.g. keoghs crisps -> keoghs). Equal brand_key means the same brand. NULL when the product has no brand.{% enddocs %}
 
-{% docs col_is_own_brand %}TRUE for the retailer's own-label products. Dunnes and SuperValu: the retailer's raw flag. Tesco: derived (brand is Tesco or F&F, or a Tesco-exclusive label recognised by the Tesco address in its returns/manufacturer details; see macro tesco_is_own_brand). Aldi: every brand unless the own_brand_overrides seed lists it as third party; NULL when the product has no brand. The seed overrides the rules for any retailer.{% enddocs %}
+{% docs col_is_own_brand %}TRUE for the retailer's own-label products. Dunnes and SuperValu: the retailer's raw flag. Tesco: derived (brand is Tesco or F&F, or a Tesco-exclusive label recognised by the Tesco address in its returns/manufacturer details; NULL when the product has no brand; see macro tesco_is_own_brand). Aldi: every product is own unless the own_brand_overrides seed lists its brand as third party (including products with no brand). The seed overrides the Tesco and Aldi rules.{% enddocs %}
 
 {% docs col_item_description %}Product description as scraped. Dunnes descriptions contain HTML.{% enddocs %}
 
@@ -98,28 +98,4 @@
 
 {% docs col_is_active %}TRUE when last_seen_date is within the retailer's active_grace_days of the latest scrape date loaded for the same retailer, i.e. the product is still being listed. Live prices: is_current AND is_active.{% enddocs %}
 
-
-{# Embeddings models (models/embeddings/). #}
-
-{% docs col_emb_spec_id %}Embedding spec id: a hash of everything that changes the vectors (model, revision, modality, prefix, normalisation, dim, dtype, image_tokens). Also the folder name in the ml_common store.{% enddocs %}
-
-{% docs col_emb_vector_index %}Position of the vector within the item's embedding: 0 for single-vector models (and for parts written before the column existed), 0..n-1 for multi-vector models.{% enddocs %}
-
-{% docs col_embedding %}Embedding vector, float32. fct_embeddings holds a variable-length list (sizes differ per spec); the per-spec emb_* relations hold a fixed-size ARRAY for array_cosine_similarity and HNSW indexes.{% enddocs %}
-
-{% docs col_content_key %}Hash of the input content (title text or image bytes) the vector was computed from; a changed title or image gets a new key and a new embedding.{% enddocs %}
-
-{% docs col_embedded_at %}Timestamp (UTC) the embedding was computed. A multi-vector item's vectors share one value.{% enddocs %}
-
-{% docs col_emb_model_id %}Hugging Face model id the spec embeds with.{% enddocs %}
-
-
-{# Product search (models/search/). #}
-
-{% docs dim_product_search %}
-One row per product (`supermarket`, `id`) from `fct_product_listings` (same run, same row count), shaped for search: text fields, dietary flags and basic price fields in one table. Keyword search uses a BM25 index (`fts_main_dim_product_search`) built over `title_cleaned`, `brand` and `category_1..4` by a post-hook on the local `dev`/`prod` targets only; it does not exist on the scheduled `batch` target. Vector search joins `emb_<spec>` / `fct_embeddings` on `(supermarket, id)` at query time; no embeddings are stored here.
-
-**Dietary flags: NULL means unknown, not false.** Coverage differs by retailer: SuperValu fills every flag; Tesco and Dunnes fill vegan, vegetarian, gluten free, organic, low fat, kosher and halal but not dairy free, sugar free, or no added sugar; Aldi fills none and has ingredients for only about a quarter of its products. Filter with `flag IS TRUE` to require a positive signal. `flag IS NOT TRUE` mixes "not suitable" with "unknown"; never read it as "contains".
-{% enddocs %}
-
-{% docs search_product_key %}Surrogate key `supermarket || ':' || id`, unique per row. The single-column key the BM25 index needs (`match_bm25(product_key, ...)`) and the handle `bm25_search` returns.{% enddocs %}
+{% docs col_product_key %}Surrogate key `supermarket || ':' || id`, unique per row. Used as the single-column document key for the BM25 full-text index in the serving DuckDB.{% enddocs %}
