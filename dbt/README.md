@@ -41,7 +41,6 @@ mart/price_history/data.parquet                                        SCD2 pric
 - **Degraded days**: only ready retailers' `product_listings` and `product_price_daily` partitions are written; missing retailers keep their previous `product_listings` file intact.
 - **Backfills**: replaying an older `RUN_DATE` overwrites that date's `product_price_daily` partition and rebuilds `price_history` without overwriting newer `product_listings`.
 - **Downstream embed + serving DB**: when `EMBED_JOB_DEFINITION` and `JOB_QUEUE` are set, `run_dbt.py` submits the embed + `serving/supermarket.duckdb` Batch job only when a build actually published new data.
-- **Migration from DuckLake**: `infra/dbt/migrate_lake_to_parquet.py` exports `fct_product_price_daily` from an existing DuckLake catalog or local DuckDB into `mart/product_price_daily/`.
 
 ## Own-brand flag (`is_own_brand`)
 

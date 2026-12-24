@@ -27,7 +27,7 @@ Parameters:
     Type: String
     Default: DISABLED
     AllowedValues: [ENABLED, DISABLED]
-    Description: Deploys DISABLED. Enable only after migrate_lake_to_parquet.py has populated mart/product_price_daily/.
+    Description: Deploys DISABLED. Enable once the mart/ Parquet prefix is ready.
   CompactScheduleState:
     Type: String
     Default: DISABLED

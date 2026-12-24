@@ -1,6 +1,6 @@
 # Build from the repo root (BuildKit, so Dockerfile.dbt.dockerignore applies):
 #   docker build -f infra/dbt/Dockerfile.dbt -t ie-supermarket-dbt .
-# One image, three entrypoints: run_dbt.py (default, daily build), compact_raw.py, migrate_lake_to_parquet.py.
+# One image, two entrypoints: run_dbt.py (default, daily build) and compact_raw.py.
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 DBT_PROFILES_DIR=/app/infra/dbt DBT_SEND_ANONYMOUS_USAGE_STATS=False

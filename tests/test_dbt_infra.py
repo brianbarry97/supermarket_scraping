@@ -12,7 +12,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "infra" / "dbt"))
 import compact_raw  # noqa: E402
 import landing  # noqa: E402
 import mart  # noqa: E402
-import migrate_lake_to_parquet  # noqa: E402
 import precheck  # noqa: E402
 from common import connect  # noqa: E402
 
@@ -209,28 +208,6 @@ def test_mart_publish_preserves_missing_retailer_and_protects_listings_on_backfi
         ("tesco", "2026-01-01", 1.0),
         ("tesco", "2026-01-02", 2.0),
     ]
-
-
-def test_migrate_lake_to_parquet_exports_partitions_from_local_db(tmp_path):
-    db = tmp_path / "local.db"
-    c = duckdb.connect(str(db))
-    c.execute(
-        "CREATE TABLE fct_product_price_daily AS "
-        "SELECT 'tesco' supermarket, 'p1' id, DATE '2026-01-01' scraped_date, 1.5 price "
-        "UNION ALL SELECT 'aldi', 'a1', DATE '2026-01-02', 2.0"
-    )
-    c.close()
-    mart_root = str(tmp_path / "mart")
-    assert migrate_lake_to_parquet.migrate(mart_root, local_db=db) == 2
-    rows = (
-        duckdb.connect()
-        .execute(
-            f"SELECT supermarket, id, scraped_date::VARCHAR, price "
-            f"FROM read_parquet('{mart_root}/product_price_daily/*/*/data.parquet') ORDER BY 1"
-        )
-        .fetchall()
-    )
-    assert rows == [("aldi", "a1", "2026-01-02", 2.0), ("tesco", "p1", "2026-01-01", 1.5)]
 
 
 def test_compact_only_date(tmp_path):
