@@ -7,8 +7,12 @@ normalised AS (
         *,
         {{ normalize_text('title') }} AS title_norm,
         {{ normalize_brand('brand') }} AS brand_norm,
-        avg(has_tesco_address::INT) OVER (PARTITION BY {{ normalize_brand('brand') }}) AS brand_address_share,
-        count(*) FILTER (WHERE has_tesco_address) OVER (PARTITION BY {{ normalize_brand('brand') }}) AS brand_address_n,
+        CASE WHEN {{ normalize_brand('brand') }} IS NOT NULL
+             THEN avg(has_tesco_address::INT) OVER (PARTITION BY {{ normalize_brand('brand') }})
+        END AS brand_address_share,
+        CASE WHEN {{ normalize_brand('brand') }} IS NOT NULL
+             THEN count(*) FILTER (WHERE has_tesco_address) OVER (PARTITION BY {{ normalize_brand('brand') }})
+        END AS brand_address_n,
         {{ unit_qty_normalised('unit', 'quantity', 'title_norm') }} AS unit_qty_normalised,
         {{ unit_normalised('unit') }} AS unit_normalised,
         -- price is the current effective price: only a price_cut discount lowers it. Multibuy
@@ -43,7 +47,7 @@ SELECT
     id::VARCHAR AS id,
     supermarket::VARCHAR AS supermarket,
     title_norm::VARCHAR AS title,
-    {{ clean_title('title') }} AS title_cleaned,
+    {{ clean_title('title_norm') }} AS title_cleaned,
     brand_norm::VARCHAR AS brand,
     brand_key::VARCHAR AS brand_key,
     {{ tesco_is_own_brand('brand_norm', 'brand_address_share', 'brand_address_n', 'override_own_brand') }}::BOOLEAN AS is_own_brand,
@@ -88,16 +92,15 @@ SELECT
     list_contains(dietary_flags, 'Suitable for Vegetarians') AS is_vegetarian,
     list_contains(dietary_flags, 'Gluten free') AS is_gluten_free,
     -- Organic certification marks only appear in the badge captions, not in foodIcons
-    (
+    CASE WHEN title IS NULL AND dietary_flags IS NULL THEN NULL ELSE (
         {{ has_flag('dietary_flags', 'Organic') }}
         OR coalesce(len(list_filter(certification_flags, lambda x: x ILIKE '%organic%')) > 0, false)
-    )::BOOLEAN AS is_organic,
+    ) END::BOOLEAN AS is_organic,
     -- No nutrition-panel threshold here (unlike SuperValu): Tesco's panel is free text and a
     -- 3g/100g cut-off flags plenty of items not marketed as low fat. "low in saturated fat"
     -- claims are excluded on purpose.
-    (
+    CASE WHEN title IS NULL AND dietary_flags IS NULL THEN NULL ELSE (
         {{ has_flag('dietary_flags', 'Low Fat') }}
-        OR title_norm LIKE '%low fat%'
         OR {{ low_fat_title_claim('title_norm') }}
         OR coalesce(
             len(list_filter(
@@ -106,7 +109,7 @@ SELECT
             )) > 0,
             false
         )
-    )::BOOLEAN AS is_low_fat,
+    ) END::BOOLEAN AS is_low_fat,
     list_contains(dietary_flags, 'Kosher') AS is_kosher,
     list_contains(dietary_flags, 'Halal') AS is_halal,
     CAST(NULL AS BOOLEAN) AS is_dairy_free,

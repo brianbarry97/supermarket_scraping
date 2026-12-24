@@ -13,9 +13,11 @@ trim(
     regexp_replace(
         regexp_replace(
             regexp_replace(
-                {{ normalize_text(col) }},
-            '\b\d+\s?x\s?\d+\s?(?:g|kg|mls?|cl|l|litres?|oz|mm|m|family pack|twin pack|megapack|pack|pk|pieces?|portions|servings|days?|hours?|months?|years?|weeks?|piece pack)\b', ' ', 'g'),
-        '\b\d+\s+\d+\s?(?:days?|hours?|months?|years?|weeks?)\b', ' ', 'g'),
-    '\b\d+\s?(?:g|kg|mls?|cl|l|litres?|oz|mm|m|family pack|twin pack|megapack|pack|pk|pieces?|portions|servings|days?|hours?|months?|years?|weeks?)\b', ' ', 'g')
+                regexp_replace(
+                    {{ col }},
+                '\b\d+\s?x\s?\d+\s?(?:g|kg|mls?|cl|l|litres?|oz|mm|m|family pack|twin pack|megapack|pack|pk|pieces?|portions|servings|days?|hours?|months?|years?|weeks?|piece pack)\b', ' ', 'g'),
+            '\b\d+\s+\d+\s?(?:days?|hours?|months?|years?|weeks?)\b', ' ', 'g'),
+        '\b\d+\s?(?:g|kg|mls?|cl|l|litres?|oz|mm|m|family pack|twin pack|megapack|pack|pk|pieces?|portions|servings|days?|hours?|months?|years?|weeks?)\b', ' ', 'g'),
+    '\s+', ' ', 'g')
 )
 {% endmacro %}

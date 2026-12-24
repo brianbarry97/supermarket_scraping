@@ -66,7 +66,7 @@ SELECT
     id::VARCHAR AS id,
     supermarket::VARCHAR AS supermarket,
     title_norm::VARCHAR AS title,
-    {{ clean_title('title') }} AS title_cleaned,
+    {{ clean_title('title_norm') }} AS title_cleaned,
     brand_norm::VARCHAR AS brand,
     brand_key::VARCHAR AS brand_key,
     is_own_brand::BOOLEAN AS is_own_brand,
@@ -98,19 +98,19 @@ SELECT
     -- Boolean attributes agree with the structured and Lifestyle tags for vegan, vegetarian and organic
     is_vegan::BOOLEAN AS is_vegan,
     is_vegetarian::BOOLEAN AS is_vegetarian,
-    -- "Suitable for Coeliacs" is a second vocabulary for the same claim
-    (
+    -- "Suitable for Coeliacs" is a second vocabulary for the same claim; NULL when payload is missing
+    CASE WHEN title IS NULL THEN NULL ELSE (
         coalesce(is_gluten_free, false)
         OR {{ has_flag('dietary_flags', 'Gluten free') }}
         OR {{ has_flag('dietary_flags', 'Suitable for Coeliacs') }}
-    )::BOOLEAN AS is_gluten_free,
+    ) END::BOOLEAN AS is_gluten_free,
     is_organic::BOOLEAN AS is_organic,
     -- Widened beyond the retailer's own tag to match int_supervalu's definition
-    (
+    CASE WHEN title IS NULL THEN NULL ELSE (
         coalesce(is_low_fat, false)
         OR {{ low_fat_title_claim('title_norm') }}
         OR {{ low_fat_nutrition_panel('fat_per_100g') }}
-    )::BOOLEAN AS is_low_fat,
+    ) END::BOOLEAN AS is_low_fat,
     list_contains(dietary_flags, 'Kosher')::BOOLEAN AS is_kosher,
     list_contains(dietary_flags, 'Halal')::BOOLEAN AS is_halal,
     CAST(NULL AS BOOLEAN) AS is_dairy_free,

@@ -12,7 +12,15 @@ SELECT
     data.title AS title,
     data.brandName AS brand,
     CAST(data.details.packSize[1].value AS FLOAT) AS quantity,
-    LOWER(data.details.packSize[1].units) AS unit,
+    -- Tesco's API occasionally mislabels g/ml pack sizes as 'MG' even though unitOfMeasure is kg/l
+    -- (e.g. Violife 200g, Obento 250Ml, Dove 35ml). Correct those here so unit_normalisation treats
+    -- genuine mg (e.g. nasal inhalers) as 'each'.
+    CASE
+        WHEN LOWER(data.details.packSize[1].units) = 'mg'
+             AND LOWER(data.price.unitOfMeasure) IN ('kg', 'l', 'ltr')
+        THEN CASE WHEN regexp_matches(data.title, '(?i)\b\d+\s*ml\b') THEN 'ml' ELSE 'g' END
+        ELSE LOWER(data.details.packSize[1].units)
+    END AS unit,
     data.price.unitPrice AS unit_price,
     LOWER(data.price.unitOfMeasure) AS unit_of_measure,
     data.price.actual AS price,
@@ -42,8 +50,7 @@ SELECT
         '(?i)tesco (stores|ireland)'
     ) AS has_tesco_address,
     data.media.defaultImage.url AS image_url,
-    NOT (data.title IS NULL AND data.promotions[1].metaData.seo.afterDiscountPrice IS NOT NULL)
-        AS is_product_available,
+    data.isForSale AS is_product_available,
     -- price_cut: straight per-unit discount; multibuy: 3-for-2, 2-for-EUR5, meal deals
     COALESCE(list_contains(data.promotions[1].qualities, 'price_cut'), FALSE) AS is_discount,
     COALESCE(list_contains(data.promotions[1].qualities, 'multibuy'), FALSE) AS is_promotion,

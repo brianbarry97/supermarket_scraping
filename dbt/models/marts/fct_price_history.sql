@@ -1,6 +1,6 @@
 {#- Slowly-changing price history derived from the complete set of daily facts, so it is correct
     whatever order days were loaded in. A new version starts on the first scrape date where
-    price, was_price or unit_price differs from the previous scrape date.
+    price, was_price, unit_price or is_promotion differs from the previous scrape date.
     unit_normalised and price_per_unit_normalised are attributes of a version, not part of the
     change predicate: they derive from price and the unit logic, and replaying old days with newer
     unit logic must not invent versions. valid_to is the date the
@@ -18,6 +18,7 @@ WITH daily AS (
         LAG(price) OVER w AS prev_price,
         LAG(was_price) OVER w AS prev_was_price,
         LAG(unit_price) OVER w AS prev_unit_price,
+        LAG(is_promotion) OVER w AS prev_is_promotion,
         LAG(scraped_date) OVER w AS prev_date
     FROM {{ ref('fct_product_price_daily') }}
     WINDOW w AS (PARTITION BY supermarket, id ORDER BY scraped_date)
@@ -30,6 +31,7 @@ versions AS (
        OR price IS DISTINCT FROM prev_price
        OR was_price IS DISTINCT FROM prev_was_price
        OR unit_price IS DISTINCT FROM prev_unit_price
+       OR is_promotion IS DISTINCT FROM prev_is_promotion
 ),
 
 last_seen AS (

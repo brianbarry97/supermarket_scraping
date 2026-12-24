@@ -8,11 +8,11 @@ macros:
         type: string
         description: SQL expression to normalise.
   - name: clean_title
-    description: normalize_text plus removal of pack-size, weight and duration quantifiers (500g, 8 pack, 2 x 400g).
+    description: Removes pack-size, weight and duration quantifiers (500g, 8 pack, 2 x 400g) and collapses whitespace on an already-normalised title.
     arguments:
       - name: col
         type: string
-        description: SQL expression holding the raw title.
+        description: SQL expression holding the normalised title (output of normalize_text).
   - name: normalize_category
     description: Trims and collapses whitespace; empty strings become NULL.
     arguments:
@@ -119,7 +119,7 @@ macros:
         type: string
         description: Tag to look for.
   - name: low_fat_title_claim
-    description: TRUE when a normalised title says fat free or 0 percent fat.
+    description: TRUE when a normalised title says low fat, fat free or 0 percent fat.
     arguments:
       - name: title
         type: string

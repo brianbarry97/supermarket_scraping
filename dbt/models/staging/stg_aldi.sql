@@ -23,7 +23,10 @@ SELECT
     data.ingredients AS ingredients,
     data.nutritionalClaims AS nutritional_claims,
     data.assets[1].url AS image_url_raw,
-    data.notForSaleReason IS DISTINCT FROM 'This product is currently not available.' AS is_product_available,
+    CASE
+        WHEN data IS NULL THEN NULL
+        ELSE data.notForSaleReason IS DISTINCT FROM 'This product is currently not available.'
+    END AS is_product_available,
     data.price.wasPriceDisplay IS NOT NULL AS is_sale,
     {{ run_date_sql() }} AS scraped_date
 FROM source

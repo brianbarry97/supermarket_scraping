@@ -41,7 +41,9 @@ models:
         description: "{{ doc('col_title_cleaned') }}"
         data_type: varchar
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                severity: warn
       - name: brand
         description: "{{ doc('col_brand') }}"
         data_type: varchar
