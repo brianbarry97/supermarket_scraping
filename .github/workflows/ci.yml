@@ -24,3 +24,13 @@ jobs:
           AWS_ACCESS_KEY_ID: ci
           AWS_SECRET_ACCESS_KEY: ci
           AWS_DEFAULT_REGION: eu-west-1
+
+  dbt-parse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r infra/dbt/requirements.txt
+      - run: "dbt parse --project-dir dbt --profiles-dir infra/dbt --vars '{run_date: 2026-01-01}'"

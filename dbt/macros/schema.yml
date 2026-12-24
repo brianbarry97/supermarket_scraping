@@ -155,11 +155,78 @@ macros:
         type: string
         description: Extracted section.
   - name: is_stale_id_error
-    description: TRUE when a raw error means the product id no longer exists ('Not found in any store' or 'HTTP 404').
+    description: TRUE when a raw error means the product id no longer exists ('Not found in any store', 'HTTP 404', 'No product returned', or GraphQL 'product-not-found').
     arguments:
       - name: error
         type: string
         description: Raw error column.
+  - name: active_grace_days
+    description: SQL CASE expression returning per-retailer grace days from the active_grace_days var.
+    arguments:
+      - name: supermarket_col
+        type: string
+        description: Column holding the retailer name.
+  - name: normalize_brand
+    description: Normalises a brand name (normalize_text plus whitespace trim/collapse; empty becomes NULL).
+    arguments:
+      - name: col
+        type: string
+        description: Raw brand column.
+  - name: with_brand_key
+    description: Appends brand_key (space-stripped brand_norm mapped through seeds/brand_aliases) to a CTE.
+    arguments:
+      - name: rel
+        type: string
+        description: Upstream CTE name containing brand_norm.
+  - name: strip_ingredients_label
+    description: Strips leading "Ingredients:" labels (including HTML tags and multilingual prefixes); label-only values become NULL.
+    arguments:
+      - name: col
+        type: string
+        description: Ingredient text expression.
+  - name: tesco_is_own_brand
+    description: Derives Tesco own-brand flag from brand name, Tesco address share/count, and own_brand_overrides seed (NULL when brand is NULL and no override exists).
+    arguments:
+      - name: brand_norm
+        type: string
+        description: Normalised brand column.
+      - name: brand_address_share
+        type: string
+        description: Share of the brand's rows mentioning Tesco in returnTo/manufacturer addresses.
+      - name: brand_address_n
+        type: string
+        description: Count of the brand's rows mentioning Tesco in returnTo/manufacturer addresses.
+      - name: override
+        type: string
+        description: Override boolean from seeds/own_brand_overrides.
+  - name: aldi_is_own_brand
+    description: Returns TRUE for Aldi products unless seeds/own_brand_overrides marks the brand as third party.
+    arguments:
+      - name: override
+        type: string
+        description: Override boolean from seeds/own_brand_overrides.
+  - name: raw_attr
+    description: Extracts a typed key from a pre-serialised attributes JSON column (returns NULL when absent).
+    arguments:
+      - name: attrs_json
+        type: string
+        description: JSON column produced by to_json(data.attributes).
+      - name: key
+        type: string
+        description: Attribute key name.
+      - name: type
+        type: string
+        description: DuckDB target type (VARCHAR, JSON, BOOLEAN, VARCHAR[], ...).
+  - name: run_date
+    description: Returns the YYYY-MM-DD run_date var, defaulting to today UTC via run_started_at.
+  - name: run_date_sql
+    description: Returns run_date() as a SQL DATE literal.
+  - name: build_search_index
+    description: Post-hook building the DuckDB FTS BM25 index and bm25_search() macro on local fts_targets.
+    arguments:
+      - name: relation
+        type: string
+        description: Target relation (this).
   - name: embedding_view
     description: Body of a per-spec embedding relation (emb_*); selects one spec's current vectors from fct_embeddings cast to FLOAT[dim], with spec_id and dim taken from the embedding_specs var.
     arguments:

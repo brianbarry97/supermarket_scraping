@@ -3,7 +3,7 @@
 Transforms the scraped retailer data in S3 with dbt + DuckDB. Layers:
 
 - `staging/` `stg_<retailer>`: rename and cast raw records, one row per record (views).
-- `intermediate/` `int_<retailer>`: business logic on a shared 46-column contract (views; SuperValu is a table).
+- `intermediate/` `int_<retailer>`: business logic on a shared 46-column contract (tables).
 - `marts/`: `fct_product_listings` (all retailers, one row per product per run), `fct_product_price_daily` (append-only daily prices, incremental) and `fct_price_history` (price versions derived from the daily facts).
 - `int_all_supermarket_products` writes the catalogue Parquet (`processed/all_supermarket_products.parquet`) that the `ml_common` embedding framework reads; embeddings come back into dbt through `models/embeddings/` (see below).
 - `seeds/`: SuperValu taxonomy. `macros/`: shared logic (units, price parsing, promotions, allergens, dietary flags, text cleaning, run_date).
@@ -67,7 +67,7 @@ The scheduled Batch job runs a plain `dbt build`; it needs `--exclude tag:embedd
 
 ## Own-brand flag (`is_own_brand`)
 
-Dunnes and SuperValu expose it in the raw payload (`OwnBrand` / `own brand`, kept as is, noisy as it is). Tesco and Aldi do not, so `macros/own_brand.sql` derives it, and the `own_brand_overrides` seed (`supermarket, brand, is_own_brand, source`; brands normalised as in `int_*`) overrides the rules for any retailer:
+Dunnes and SuperValu expose it in the raw payload (`OwnBrand` / `own brand`, kept as is, noisy as it is). Tesco and Aldi do not, so `macros/own_brand.sql` derives it, and the `own_brand_overrides` seed (`supermarket, brand, is_own_brand, source`; brands normalised as in `int_*`) overrides the Tesco and Aldi rules:
 
 - **Tesco** (`tesco_is_own_brand`): brand is `tesco...` or `fandf...`, or a Tesco-exclusive label that does not say "Tesco" (Go Cook, Fred & Flo, Hearty Food Co, ...): at least half of the brand's products in the run, and at least three, name Tesco Stores/Ireland in `returnTo` or `manufacturer.addresses` (`stg_tesco.has_tesco_address`). Measured on the 2026-11-12 raw data: 4,783 products by name (795 of them F&F), 451 more by address across 28 brands. Third-party brands that sell through Tesco and carry its address (Paperchase, Slumberdown, Woodvale) are corrected with a seed row.
 - **Aldi** (`aldi_is_own_brand`): every product is own unless the seed lists its brand as third party (`is_own_brand = false`); a product with no brand is own. The seed holds 156 Aldi third-party brands (auto-derived from Dunnes and SuperValu evidence, then reviewed by hand) and 3 Tesco corrections; seed brands match regardless of spacing.

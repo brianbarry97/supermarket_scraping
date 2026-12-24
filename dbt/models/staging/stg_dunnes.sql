@@ -1,5 +1,8 @@
 WITH source AS (
-    SELECT * FROM {{ source('external_source', 'dunnes') }}
+    SELECT
+        *,
+        to_json(data.attributes) AS attrs_json
+    FROM {{ source('external_source', 'dunnes') }}
     -- Same stale-ID pattern and rationale as stg_supervalu (same storefront backend).
     WHERE NOT coalesce({{ is_stale_id_error('error') }}, false)
 )
@@ -12,8 +15,6 @@ SELECT
     TRY_CAST(data.unitsOfSize.size AS DOUBLE) AS quantity,
     NULLIF(LOWER(data.unitsOfSize.abbreviation), '') AS unit,
     {{ parse_price('data.unitPrice') }} AS unit_price,
-    {{ parse_price('data.wasUnitPrice') }} AS was_unit_price,
-    LOWER(data.unitOfMeasure.abbreviation) AS unit_of_measure,
     -- price is already the effective (discounted) price; was_price is the original
     {{ parse_price('data.price') }} AS price,
     {{ parse_price('data.wasPrice') }} AS was_price,
@@ -29,17 +30,16 @@ SELECT
     CAST(NULL AS VARCHAR) AS category_4,
     -- Ingredients, allergy advice and lifestyle tags only exist as HTML in this field
     data.description AS item_description,
-    {{ raw_attr('data.attributes', 'gluten free', 'BOOLEAN') }} AS is_gluten_free,
-    {{ raw_attr('data.attributes', 'vegetarian', 'BOOLEAN') }} AS is_vegetarian,
-    {{ raw_attr('data.attributes', 'vegan', 'BOOLEAN') }} AS is_vegan,
-    {{ raw_attr('data.attributes', 'organic', 'BOOLEAN') }} AS is_organic,
-    {{ raw_attr('data.attributes', 'lowfat', 'BOOLEAN') }} AS is_low_fat,
-    {{ raw_attr('data.attributes', 'other', 'VARCHAR[]') }} AS other_dietary,
+    {{ raw_attr('attrs_json', 'gluten free', 'BOOLEAN') }} AS is_gluten_free,
+    {{ raw_attr('attrs_json', 'vegetarian', 'BOOLEAN') }} AS is_vegetarian,
+    {{ raw_attr('attrs_json', 'vegan', 'BOOLEAN') }} AS is_vegan,
+    {{ raw_attr('attrs_json', 'organic', 'BOOLEAN') }} AS is_organic,
+    {{ raw_attr('attrs_json', 'lowfat', 'BOOLEAN') }} AS is_low_fat,
     data.nutritionProfiles['per 100g']['Total Fat'].size AS fat_per_100g,
     data.primaryImage.zoom AS image_url,
     data.available AS is_product_available,
     data.wasPrice IS NOT NULL AS is_discount,
     {{ is_multibuy_promotion('data.promotions') }} AS is_promotion,
-    {{ raw_attr('data.attributes', 'OwnBrand', 'BOOLEAN') }} AS is_own_brand,
+    {{ raw_attr('attrs_json', 'OwnBrand', 'BOOLEAN') }} AS is_own_brand,
     {{ run_date_sql() }} AS scraped_date
 FROM source

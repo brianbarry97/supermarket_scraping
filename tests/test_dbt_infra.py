@@ -410,3 +410,54 @@ def test_delete_data_files_on_s3_deletes_by_key_without_duckdb(monkeypatch):
     assert seen == {"bucket": "b", "keys": ["ducklake-test/main/t/x.parquet"]}
     with pytest.raises(RuntimeError):
         lake.delete_data_files(["s3://b/ducklake/main/t/x.parquet"], root)  # the production lake
+
+
+def test_read_json_union_by_name_survives_new_attribute_keys(tmp_path):
+    """Files whose free-form data.attributes object introduces new keys must merge cleanly."""
+    (tmp_path / "a.jsonl").write_text(
+        json.dumps(
+            {
+                "product_id": "1",
+                "data": {
+                    "name": "A",
+                    "attributes": {
+                        "vegan": True,
+                        "IrishMade": {"displayName": "IrishMade", "value": False},
+                    },
+                },
+                "error": None,
+            }
+        )
+        + "\n"
+    )
+    (tmp_path / "b.jsonl").write_text(
+        json.dumps(
+            {
+                "product_id": "2",
+                "data": {
+                    "name": "B",
+                    "attributes": {
+                        "vegan": False,
+                        "back To School": {"displayName": "back To School", "value": True},
+                    },
+                },
+                "error": None,
+            }
+        )
+        + "\n"
+    )
+    import duckdb
+
+    con = duckdb.connect()
+    rows = con.execute(
+        f"""
+        SELECT
+            product_id,
+            data.attributes.vegan AS vegan,
+            data.attributes.IrishMade.value AS irish_made,
+            data.attributes['back To School'].value AS back_to_school
+        FROM read_json('{tmp_path}/*.jsonl', union_by_name=true)
+        ORDER BY product_id
+        """
+    ).fetchall()
+    assert rows == [("1", True, False, None), ("2", False, None, True)]

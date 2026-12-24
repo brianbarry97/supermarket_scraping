@@ -11,7 +11,7 @@ SELECT
     'tesco' AS supermarket,
     data.title AS title,
     data.brandName AS brand,
-    CAST(data.details.packSize[1].value AS FLOAT) AS quantity,
+    CAST(data.details.packSize[1].value AS DOUBLE) AS quantity,
     -- Tesco's API occasionally mislabels g/ml pack sizes as 'MG' even though unitOfMeasure is kg/l
     -- (e.g. Violife 200g, Obento 250Ml, Dove 35ml). Correct those here so unit_normalisation treats
     -- genuine mg (e.g. nasal inhalers) as 'each'.
@@ -22,11 +22,8 @@ SELECT
         ELSE LOWER(data.details.packSize[1].units)
     END AS unit,
     data.price.unitPrice AS unit_price,
-    LOWER(data.price.unitOfMeasure) AS unit_of_measure,
     data.price.actual AS price,
     data.promotions[1].metaData.seo.afterDiscountPrice AS promotion_price,
-    data.promotions[1].price.beforeDiscount AS price_before_discount,
-    data.promotions[1].price.afterDiscount AS price_after_discount,
     {{ utc_to_local_date('data.promotions[1].startDate') }} AS promotion_start_date,
     {{ utc_to_local_date('data.promotions[1].endDate') }} AS promotion_end_date,
     data.promotions[1].description AS promotion_description,

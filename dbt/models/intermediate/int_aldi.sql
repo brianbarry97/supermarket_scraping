@@ -16,7 +16,9 @@ parsed AS (
     SELECT
         *,
         TRY_CAST(REGEXP_EXTRACT(size_text, '(\d+\.?\d*)') AS DOUBLE) AS selling_qty,
-        LOWER(REGEXP_EXTRACT(size_text, '(\d+\.?\d*)\s*([a-zA-Z]+)', 2)) AS unit_raw
+        LOWER(REGEXP_EXTRACT(size_text, '(\d+\.?\d*)\s*([a-zA-Z]+)', 2)) AS unit_raw,
+        {{ parse_price('price_display') }} AS price,
+        {{ parse_price('was_price_display') }} AS was_price
     FROM stg
 ),
 
@@ -59,8 +61,8 @@ SELECT
     CAST(NULL AS VARCHAR) AS category_4,
     is_sale AS is_discount,
     CAST(NULL AS BOOLEAN) AS is_promotion,
-    {{ parse_price('price_display') }} AS price,
-    {{ parse_price('was_price_display') }} AS was_price,
+    price,
+    was_price,
     selling_qty AS selling_size,
     unit_raw AS unit,
     unit_qty_normalised,

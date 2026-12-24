@@ -12,7 +12,6 @@ and passed its gate, and leaves the others out (a "degraded" day) instead of blo
 slot adds a retailer that finished late. Rebuilding a day is idempotent, so a slot that finds nothing
 new exits 0 quietly, and only the final slot reports retailers that never arrived. It exits non-zero
 only when nothing could be built or a build fails, so Batch marks the job FAILED.
-Draft, not deployed.
 """
 
 import json

@@ -1,5 +1,3 @@
-{{ config(materialized='table') }}
-
 WITH stg AS (
     SELECT * FROM {{ ref('stg_supervalu') }}
 ),

@@ -42,16 +42,10 @@ models:
         description: "{{ doc('col_unit') }}"
       - name: unit_price
         description: "{{ doc('col_unit_price') }}"
-      - name: unit_of_measure
-        description: "Lower-cased unit the unit_price is quoted per (kg, ltr, ea, ...)."
       - name: price
         description: "{{ doc('col_price') }}"
       - name: promotion_price
         description: "Tesco price after the promotion discount."
-      - name: price_before_discount
-        description: "Tesco promotion price before discount."
-      - name: price_after_discount
-        description: "Tesco promotion price after discount."
       - name: promotion_start_date
         description: "{{ doc('col_promotion_start_date') }}"
       - name: promotion_end_date
@@ -80,6 +74,8 @@ models:
         description: "Tesco icon badge captions, a superset of dietary_flags that includes organic certification marks."
       - name: nutritional_claims
         description: "Raw nutritional claims (Aldi: list of label/value structs, including allergen statements; Tesco: free-text claims)."
+      - name: has_tesco_address
+        description: "TRUE when Tesco Stores/Ireland appears in returnTo or manufacturer.addresses (used to detect Tesco-exclusive own labels)."
       - name: image_url
         description: "{{ doc('col_image_url') }}"
       - name: is_product_available
@@ -134,24 +130,18 @@ models:
         description: "Aldi previous price display string; present only when on sale."
       - name: price_comparison_display
         description: "Aldi per-unit price display string."
-      - name: sale_date_display
-        description: "Aldi availability date as shown in store (e.g. 'In Store Thu 30 Jul')."
-      - name: sale_date
-        description: "Aldi raw onSaleDate: when the product becomes available in store, not a discount start."
       - name: category_1
         description: "{{ doc('col_category_1') }}"
       - name: category_2
         description: "{{ doc('col_category_2') }}"
-      - name: category_3
-        description: "{{ doc('col_category_3') }}"
-      - name: category_4
-        description: "{{ doc('col_category_4') }}"
       - name: description
         description: "Aldi product description."
       - name: ingredients
         description: "{{ doc('col_ingredients') }}"
       - name: nutritional_claims
         description: "Raw nutritional claims (Aldi: list of label/value structs, including allergen statements; Tesco: free-text claims)."
+      - name: has_tesco_address
+        description: "TRUE when Tesco Stores/Ireland appears in returnTo or manufacturer.addresses (used to detect Tesco-exclusive own labels)."
       - name: image_url_raw
         description: "Aldi image URL template containing {width} and {slug} placeholders."
       - name: is_product_available
@@ -202,10 +192,6 @@ models:
         description: "{{ doc('col_unit') }}"
       - name: unit_price
         description: "{{ doc('col_unit_price') }}"
-      - name: was_unit_price
-        description: "Previous per-unit price in EUR. SuperValu/Dunnes only."
-      - name: unit_of_measure
-        description: "Lower-cased unit the unit_price is quoted per (kg, ltr, ea, ...)."
       - name: price
         description: "{{ doc('col_price') }}"
       - name: was_price
@@ -242,8 +228,6 @@ models:
         description: "{{ doc('col_is_organic') }}"
       - name: is_low_fat
         description: "{{ doc('col_is_low_fat') }}"
-      - name: other_dietary
-        description: "Dunnes attributes.other structured dietary tag list."
       - name: fat_per_100g
         description: "Total fat in grams per 100 g from the nutrition panel."
       - name: image_url
@@ -300,10 +284,6 @@ models:
         description: "{{ doc('col_unit') }}"
       - name: unit_price
         description: "{{ doc('col_unit_price') }}"
-      - name: was_unit_price
-        description: "Previous per-unit price in EUR. SuperValu/Dunnes only."
-      - name: unit_of_measure
-        description: "Lower-cased unit the unit_price is quoted per (kg, ltr, ea, ...)."
       - name: price
         description: "{{ doc('col_price') }}"
       - name: was_price
@@ -328,24 +308,6 @@ models:
         description: "{{ doc('col_category_3') }}"
       - name: category_4
         description: "{{ doc('col_category_4') }}"
-      - name: category_id_1
-        description: "SuperValu stable UUID of the level-1 category (for taxonomy drift checks)."
-      - name: category_id_2
-        description: "SuperValu stable UUID of the level-2 category."
-      - name: category_id_3
-        description: "SuperValu stable UUID of the level-3 category."
-      - name: category_id_4
-        description: "SuperValu stable UUID of the level-4 category."
-      - name: category_code_1
-        description: "SuperValu retailer category code of level 1 (e.g. O301960)."
-      - name: category_code_2
-        description: "SuperValu retailer category code of level 2."
-      - name: category_code_3
-        description: "SuperValu retailer category code of level 3."
-      - name: category_code_4
-        description: "SuperValu retailer category code of level 4."
-      - name: default_category
-        description: "SuperValu default category label."
       - name: item_description
         description: "{{ doc('col_item_description') }}"
       - name: ingredients

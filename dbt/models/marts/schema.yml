@@ -3,7 +3,7 @@ version: 2
 models:
   - name: fct_product_listings
     description: >
-      One row per retailer product per dbt run, unioning int_tesco, int_dunnes, int_supervalu and int_aldi. The final table for analysis; also the input to the price snapshot.
+      One row per retailer product per dbt run, unioning int_tesco, int_dunnes, int_supervalu and int_aldi. The final table for analysis; also feeds fct_product_price_daily.
     config:
       contract:
         enforced: true
