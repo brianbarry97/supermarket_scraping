@@ -355,3 +355,34 @@ def test_latest_ok_keeps_every_vector_of_the_newest_embedding_only():
         ("a", 1, t1),
         ("b", 0, t0),
     ]
+
+
+def test_compact_current_merges_parts_into_fixed_size_array_and_prunes(tmp_path):
+    store = Storage(str(tmp_path))
+    run(tmp_path, TEXT, catalogue(), chunk_rows=1)
+    assert len(table.part_keys(store, TEXT)) == 3
+    run(tmp_path, TEXT, catalogue(a="changed a", b="title b", c="title c", d="title d"))
+    assert table.compact_current(store, TEXT) == 4
+    keys = table.part_keys(store, TEXT)
+    assert keys == [f"{TEXT.table_prefix}/{table.CURRENT}"]
+    raw = store.read_parquet(keys[0])
+    assert isinstance(raw.schema["embedding"], pl.Array)
+    # Subsequent reads & incremental runs work seamlessly against the compacted file
+    assert len(table.read_done(store, TEXT)) == 4
+    again, _ = run(tmp_path, TEXT, catalogue(a="changed a", b="title b", c="title c", d="title d"))
+    assert again.pending == 0
+
+
+def test_load_catalogue_reads_partitioned_directory(tmp_path):
+    from ml_common.catalogue import load_catalogue
+
+    root = tmp_path / "product_listings"
+    for r, row_id, title in [("tesco", "t1", "milk"), ("aldi", "a1", "bread")]:
+        d = root / f"supermarket={r}"
+        d.mkdir(parents=True)
+        pl.DataFrame(
+            {"id": [row_id], "supermarket": [r], "title_cleaned": [title], "image_url": [None]}
+        ).write_parquet(d / "data.parquet")
+
+    loaded = load_catalogue(str(root), TEXT, Storage(str(tmp_path / "store"))).sort("id")
+    assert loaded.rows() == [("a1", "aldi", "bread"), ("t1", "tesco", "milk")]

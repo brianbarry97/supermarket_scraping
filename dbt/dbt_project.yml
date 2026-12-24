@@ -28,24 +28,9 @@ vars:
   # Floor for fct_product_listings rows; the scheduled job lowers it on a degraded day to the sum of
   # the missing-retailer-adjusted source minimums (models/staging/raw_s3.yml).
   listing_min_rows: 30000
-  # Catalogue export: where int_all_supermarket_products writes all_supermarket_products.parquet
-  # (id, supermarket, title, title_cleaned, image_url). ml_common and the embed job read it
-  # (CATALOGUE_URI). Override with a local dir when testing so production S3 is not touched.
-  parquet_output_prefix: "s3://ie-supermarket-data/processed"
   # Where infra/dbt/landing.py writes {landing_prefix}/{retailer}/scraped_date={run_date}/data.parquet;
   # read only when --vars '{use_landing: true}' (the Batch job).
   landing_prefix: "s3://ie-supermarket-data/landing"
-  # Root of the ml_common embedding store dbt READS for the embeddings models (models/embeddings/):
-  # {prefix}/embeddings/<spec_id>/{part-*.parquet,manifest.json}. Only specs copied here are visible
-  # to dbt; specs that live only in the private Hugging Face bucket are not.
-  embeddings_store_prefix: "s3://ie-supermarket-data/ml"
-  # Targets whose post-hook builds the BM25 index on dim_product_search (macro build_search_index).
-  # Local DuckDB-file targets only: `batch` has an in-memory main DB and a DuckLake catalog.
-  fts_targets: [dev, prod]
-  # Per-spec fixed-size relations (macro embedding_view, one models/embeddings/emb_<key>.sql each):
-  # key -> {spec_id, dim}. dim must equal the stored vector length (assert_embedding_dims checks it).
-  embedding_specs:
-    gemma2_text: {spec_id: "268dad232ccc02bc", dim: 768}
 
 models:
   dbt_ie_supermarket_analytics:
@@ -55,19 +40,6 @@ models:
       +materialized: table
     marts:
       +materialized: table
-      # The scheduled Batch job (target `batch`) keeps the marts, i.e. the price history, in the
-      # DuckLake catalog attached as `lake`; staging/intermediate stay in the in-memory main DB.
-      # Local targets keep everything in their single DuckDB file.
-      +database: "{{ 'lake' if target.name == 'batch' else target.database }}"
-
-    search:
-      +materialized: table
-      +tags: ["search"]
-
-    embeddings:
-      +materialized: table
-      +tags: ["embeddings"]
-
 
 flags:
   require_generic_test_arguments_property: true

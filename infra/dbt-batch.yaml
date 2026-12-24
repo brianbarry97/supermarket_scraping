@@ -45,15 +45,15 @@ Parameters:
   StatePrefix:
     Type: String
     Default: dbt/state
-    Description: "S3 prefix of the catalog, lock and built markers. Override (with the two parameters below) only to test without touching production state."
-  LakeData:
+    Description: "S3 prefix of built markers. Override (with MartPrefix) to test without touching production."
+  MartPrefix:
     Type: String
-    Default: s3://ie-supermarket-data/ducklake/
-    Description: "Where DuckLake writes its Parquet. A test lake must not sit under ducklake/: orphan cleanup on the production lake would delete it."
-  ProcessedPrefix:
+    Default: s3://ie-supermarket-data/mart
+    Description: "Partitioned Parquet mart root (product_listings/, product_price_daily/, price_history/)."
+  EmbedJobDefinition:
     Type: String
-    Default: s3://ie-supermarket-data/processed
-    Description: "Where the product catalogue Parquet is written; production is processed/, the catalogue the ml_common embedding framework reads."
+    Default: ""
+    Description: "When set (e.g. ie_supermarket_embed_job_definition), run_dbt.py submits the embed + serving.duckdb job after publishing new data."
 
 Resources:
   DbtJobRole:
@@ -74,15 +74,19 @@ Resources:
                 Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
                 Resource:
                   - !Sub "arn:aws:s3:::${Bucket}/landing/*"
-                  - !Sub "arn:aws:s3:::${Bucket}/ducklake/*"
+                  - !Sub "arn:aws:s3:::${Bucket}/mart/*"
                   - !Sub "arn:aws:s3:::${Bucket}/dbt/*"
-                  - !Sub "arn:aws:s3:::${Bucket}/processed/*"
               - Effect: Allow
                 Action: "s3:ListBucket"
                 Resource: !Sub "arn:aws:s3:::${Bucket}"
                 Condition:
                   StringLike:
-                    "s3:prefix": ["raw/*", "landing/*", "ducklake/*", "dbt/*", "processed/*"]
+                    "s3:prefix": ["raw/*", "landing/*", "mart/*", "dbt/*"]
+              - Effect: Allow
+                Action: "batch:SubmitJob"
+                Resource:
+                  - !Ref JobQueueArn
+                  - !Sub "arn:aws:batch:${AWS::Region}:${AWS::AccountId}:job-definition/ie_supermarket_embed_job_definition*"
               - {Effect: Allow, Action: "sns:Publish", Resource: !Ref AlertTopicArn}
 
   DbtJobDefinition:
@@ -108,8 +112,9 @@ Resources:
           - {Name: S3_BUCKET, Value: !Ref Bucket}
           - {Name: SNS_TOPIC_ARN, Value: !Ref AlertTopicArn}
           - {Name: STATE_PREFIX, Value: !Ref StatePrefix}
-          - {Name: LAKE_DATA, Value: !Ref LakeData}
-          - {Name: PROCESSED_PREFIX, Value: !Ref ProcessedPrefix}
+          - {Name: MART_PREFIX, Value: !Ref MartPrefix}
+          - {Name: JOB_QUEUE, Value: !Ref JobQueueArn}
+          - {Name: EMBED_JOB_DEFINITION, Value: !Ref EmbedJobDefinition}
 
   CompactJobDefinition:
     Type: AWS::Batch::JobDefinition

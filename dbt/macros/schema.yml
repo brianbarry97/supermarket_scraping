@@ -221,17 +221,5 @@ macros:
     description: Returns the YYYY-MM-DD run_date var, defaulting to today UTC via run_started_at.
   - name: run_date_sql
     description: Returns run_date() as a SQL DATE literal.
-  - name: build_search_index
-    description: Post-hook building the DuckDB FTS BM25 index and bm25_search() macro on local fts_targets.
-    arguments:
-      - name: relation
-        type: string
-        description: Target relation (this).
-  - name: embedding_view
-    description: Body of a per-spec embedding relation (emb_*); selects one spec's current vectors from fct_embeddings cast to FLOAT[dim], with spec_id and dim taken from the embedding_specs var.
-    arguments:
-      - name: key
-        type: string
-        description: Key in the embedding_specs var (e.g. gemma2_text).
-  - name: read_embedding_parts
-    description: Query over every part file of every spec in the embedding store (embeddings_store_prefix), with a vector_index column guaranteed to exist (NULL in parts written before it was added).
+  - name: price_daily_all
+    description: Returns the complete daily price facts (combining historical Parquet partitions via var price_daily_history_glob with fct_product_price_daily when set, or fct_product_price_daily alone locally).

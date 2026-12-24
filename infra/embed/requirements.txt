@@ -13,3 +13,4 @@ fsspec==2026.4.0
 s3fs==2026.4.0
 # >= 1.36: put_object(IfNoneMatch=...) for the S3 conditional-write lock
 boto3==1.43.29
+duckdb==2.0.0

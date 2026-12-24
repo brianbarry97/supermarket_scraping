@@ -11,6 +11,7 @@ from ml_common.storage import Storage
 
 OK = "ok"
 ERROR = "error"
+CURRENT = "current.parquet"
 _EMBEDDING = pl.List(pl.Float32)
 
 
@@ -29,13 +30,51 @@ def read_done(storage: Storage, spec: EmbeddingSpec) -> pl.DataFrame:
 
 
 def read_table(storage: Storage, spec: EmbeddingSpec) -> pl.DataFrame:
-    """All rows of a spec; parts written before `vector_index` existed read as vector 0."""
-    table = pl.concat(
-        [storage.read_parquet(k) for k in part_keys(storage, spec)], how="diagonal_relaxed"
-    )
+    """All rows of a spec; parts written before `vector_index` existed read as vector 0.
+
+    Normalises fixed-size Array embeddings (from compacted `current.parquet`) to List(Float32) so
+    they concatenate cleanly with newly appended `part-*.parquet` chunks.
+    """
+    frames = []
+    for k in part_keys(storage, spec):
+        df = storage.read_parquet(k)
+        if "embedding" in df.columns and isinstance(df.schema["embedding"], pl.Array):
+            df = df.with_columns(pl.col("embedding").cast(_EMBEDDING))
+        frames.append(df)
+    table = pl.concat(frames, how="diagonal_relaxed")
     if "vector_index" not in table.columns:
         return table.with_columns(pl.lit(0, dtype=pl.Int32).alias("vector_index"))
     return table.with_columns(pl.col("vector_index").fill_null(0))
+
+
+def compact_current(storage: Storage, spec: EmbeddingSpec) -> int:
+    """Merge all parts of `spec` into one `current.parquet` with fixed-size vectors, then prune parts.
+
+    Keeps only the newest successful embedding per (id, supermarket, vector_index) and stores
+    `embedding` as Polars Array(Float32, dim) (Arrow FixedSizeList), which DuckDB reads natively
+    as FLOAT[dim] without casting. Returns the row count written.
+    """
+    parts = part_keys(storage, spec)
+    if not parts:
+        return 0
+    cur = latest_ok(read_table(storage, spec)).unique(
+        subset=["id", "supermarket", "vector_index"], keep="last"
+    )
+    if len(cur) == 0:
+        return 0
+    dim = int(cur["embedding"].list.len().drop_nulls().max())
+    cur = cur.with_columns(pl.col("embedding").list.to_array(dim)).sort(
+        ["supermarket", "id", "vector_index"]
+    )
+    current_key = f"{spec.table_prefix}/{CURRENT}"
+    storage.write_parquet(cur, current_key)
+    written = len(storage.read_parquet(current_key, columns=["id"]))
+    if written != len(cur):
+        raise RuntimeError(f"{current_key}: wrote {written} rows vs {len(cur)} expected")
+    for k in parts:
+        if not k.endswith("/" + CURRENT):
+            storage.delete(k)
+    return written
 
 
 def latest_ok(table: pl.DataFrame) -> pl.DataFrame:

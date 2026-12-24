@@ -46,11 +46,14 @@ class Storage:
         return self._retry_remote(lambda: self.fs.exists(self._path(key)))
 
     def list(self, prefix: str) -> list[str]:
-        path = self._path(prefix)
+        path = self._path(prefix) if prefix else self._resolve()[1]
         if not self.fs.exists(path):
             return []
         base = posixpath.join(self._resolve()[1], "")
         return sorted(p.removeprefix(base) for p in self._retry_remote(lambda: self.fs.find(path)))
+
+    def delete(self, key: str) -> None:
+        self._retry_remote(lambda: self.fs.rm(self._path(key)))
 
     def read_bytes(self, key: str) -> bytes:
         return self._retry_remote(lambda: self.fs.cat_file(self._path(key)))

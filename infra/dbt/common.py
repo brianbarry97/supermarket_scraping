@@ -13,6 +13,7 @@ from scraper_common.config import BUCKET, REGION  # noqa: E402
 RETAILERS = ("tesco", "aldi", "dunnes", "supervalu")
 RAW_PREFIX = os.environ.get("RAW_PREFIX", f"s3://{BUCKET}/raw")
 LANDING_PREFIX = os.environ.get("LANDING_PREFIX", f"s3://{BUCKET}/landing")
+MART_PREFIX = os.environ.get("MART_PREFIX", f"s3://{BUCKET}/mart")
 MEMORY_LIMIT = os.environ.get("DUCKDB_MEMORY_LIMIT", "3GB")
 
 

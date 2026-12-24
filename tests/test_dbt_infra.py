@@ -4,15 +4,16 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import duckdb
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "infra" / "dbt"))
 
 import compact_raw  # noqa: E402
-import lake  # noqa: E402
 import landing  # noqa: E402
+import mart  # noqa: E402
+import migrate_lake_to_parquet  # noqa: E402
 import precheck  # noqa: E402
-import seed_lake  # noqa: E402
 from common import connect  # noqa: E402
 
 from scraper_common.storage import Storage  # noqa: E402
@@ -61,7 +62,6 @@ def test_compact_merges_and_keeps_summaries(tmp_path):
         f"{PREFIX}_run_summary_chunk0.json" in keys and f"{PREFIX}checkpoints/chunk_0.json" in keys
     )
     assert compact_raw.count_rows(s.get_bytes(f"{PREFIX}compacted.jsonl.gz")) == total
-    # dbt/landing read it through the same glob as the originals
     rows = connect().execute(
         f"SELECT count(*) FROM read_json('{tmp_path}/{PREFIX}*.jsonl.gz', union_by_name=true)"
     )
@@ -74,7 +74,6 @@ def test_compact_never_remerges_an_existing_compacted_object(tmp_path):
     total = write_batches(s, PREFIX, [2, 3])
     batches = [k for k, _ in s.list_keys(PREFIX) if k.endswith(".jsonl.gz")]
     s.put_bytes(f"{PREFIX}compacted.jsonl.gz", b"".join(s.get_bytes(k) for k in sorted(batches)))
-    # crashed after upload, before delete: finish the delete, rows stay exact
     assert compact_raw.compact_partition(s, PREFIX).startswith("finished deletion")
     assert compact_raw.count_rows(s.get_bytes(f"{PREFIX}compacted.jsonl.gz")) == total
 
@@ -110,7 +109,6 @@ def test_compact_only_old_dates_and_skips_ids_dirs(tmp_path):
 def test_landing_writes_one_parquet_partition_per_retailer_day(tmp_path):
     s = Storage(tmp_path / "raw_root")
     total = write_batches(s, "raw/demo/2026-01-01/", [2, 3])
-    # an attribute key that appears in only one file must not break the read (union_by_name)
     s.put_bytes(
         "raw/demo/2026-01-01/extra.jsonl.gz",
         gzip.compress((json.dumps({"product_id": "x", "data": {"newKey": 1}}) + "\n").encode()),
@@ -149,67 +147,90 @@ def test_precheck_classifies_each_retailer_independently(tmp_path):
     assert got["d"] == (precheck.NOT_READY, "no chunk summaries yet")
 
 
-def test_lock_blocks_a_second_run_but_breaks_a_stale_one(tmp_path, monkeypatch):
-    s = Storage(tmp_path)
-    lake.acquire(s, "2026-01-01")
-    with pytest.raises(lake.LockHeld, match="locked by run"):
-        lake.acquire(s, "2026-01-02")
-    monkeypatch.setattr(lake, "LOCK_MAX_AGE_HOURS", 0)
-    lake.acquire(s, "2026-01-02")  # stale: taken over
-    assert s.get_bytes(lake.LOCK_KEY) == b"2026-01-02"
-    lake.release(s)
-    assert s.get_bytes(lake.LOCK_KEY) is None
+def _make_built_db(path: Path, day: str, retailers: list[str], price: float = 1.5) -> None:
+    con = duckdb.connect(str(path))
+    rows_sql = " UNION ALL ".join(
+        f"SELECT '{r}:{r}1' AS product_key, '{r}' AS supermarket, '{r}1' AS id, "
+        f"DATE '{day}' AS scraped_date, '{r} milk' AS title, '{r} milk' AS title_cleaned, "
+        f"{price}::DOUBLE AS price"
+        for r in retailers
+    )
+    con.execute(f"CREATE TABLE fct_product_listings AS {rows_sql}")
+    con.execute(
+        f"CREATE TABLE fct_product_price_daily AS "
+        f"SELECT supermarket, id, scraped_date, title, price FROM ({rows_sql})"
+    )
+    con.execute(
+        f"CREATE TABLE fct_price_history AS "
+        f"SELECT supermarket, id, price, scraped_date AS valid_from FROM ({rows_sql})"
+    )
+    con.close()
 
 
-def test_pull_push_round_trip_and_dated_archive(tmp_path):
-    s = Storage(tmp_path / "store")
-    local = tmp_path / "cat.ducklake"
-    assert lake.pull(s, local) is False
-    local.write_bytes(b"catalog-v1")
-    lake.push(s, local, "2026-01-01")
-    local.unlink()
-    assert lake.pull(s, local) is True and local.read_bytes() == b"catalog-v1"
-    assert s.get_bytes(f"{lake.STATE_PREFIX}/archive/2026-01-01/catalog.ducklake") == b"catalog-v1"
+def test_mart_publish_preserves_missing_retailer_and_protects_listings_on_backfill(tmp_path):
+    mart_root = str(tmp_path / "mart")
+    assert mart.history_glob(mart_root) is None
+
+    # Day 2: both tesco and aldi published
+    db_d2 = tmp_path / "d2.duckdb"
+    _make_built_db(db_d2, "2026-01-02", ["tesco", "aldi"], price=2.0)
+    counts = mart.publish(db_d2, "2026-01-02", ["tesco", "aldi"], mart_root)
+    assert counts == {"listings": 2, "price_daily": 2, "price_history": 2}
+    assert mart.history_glob(mart_root) == f"{mart_root}/product_price_daily/*/*/data.parquet"
+
+    # Day 3 degraded: only aldi ready -> tesco's Day 2 listings stay untouched!
+    db_d3 = tmp_path / "d3.duckdb"
+    _make_built_db(db_d3, "2026-01-03", ["aldi"], price=2.5)
+    mart.publish(db_d3, "2026-01-03", ["aldi"], mart_root)
+    con = duckdb.connect()
+    listings = con.execute(
+        f"SELECT supermarket, scraped_date::VARCHAR, price "
+        f"FROM read_parquet('{mart_root}/product_listings/*/data.parquet') ORDER BY 1"
+    ).fetchall()
+    assert listings == [("aldi", "2026-01-03", 2.5), ("tesco", "2026-01-02", 2.0)]
+
+    # Backfill Day 1: writes Day 1 daily partition without overwriting newer Day 2/3 listings!
+    db_d1 = tmp_path / "d1.duckdb"
+    _make_built_db(db_d1, "2026-01-01", ["tesco"], price=1.0)
+    backfill_counts = mart.publish(db_d1, "2026-01-01", ["tesco"], mart_root)
+    assert backfill_counts["listings"] == 0 and backfill_counts["price_daily"] == 1
+    tesco_listing = con.execute(
+        f"SELECT scraped_date::VARCHAR, price "
+        f"FROM read_parquet('{mart_root}/product_listings/supermarket=tesco/data.parquet')"
+    ).fetchone()
+    assert tesco_listing == ("2026-01-02", 2.0)
+    all_daily = con.execute(
+        f"SELECT supermarket, scraped_date::VARCHAR, price "
+        f"FROM read_parquet('{mart_root}/product_price_daily/*/*/data.parquet') ORDER BY 1, 2"
+    ).fetchall()
+    assert all_daily == [
+        ("aldi", "2026-01-02", 2.0),
+        ("aldi", "2026-01-03", 2.5),
+        ("tesco", "2026-01-01", 1.0),
+        ("tesco", "2026-01-02", 2.0),
+    ]
 
 
-def test_seed_copies_history_and_refuses_to_overwrite(tmp_path):
-    import duckdb
-
+def test_migrate_lake_to_parquet_exports_partitions_from_local_db(tmp_path):
     db = tmp_path / "local.db"
     c = duckdb.connect(str(db))
     c.execute(
-        "CREATE TABLE fct_product_price_daily AS SELECT 'tesco' supermarket, 'p1' id, "
-        "DATE '2026-01-01' scraped_date, 1.5 price"
+        "CREATE TABLE fct_product_price_daily AS "
+        "SELECT 'tesco' supermarket, 'p1' id, DATE '2026-01-01' scraped_date, 1.5 price "
+        "UNION ALL SELECT 'aldi', 'a1', DATE '2026-01-02', 2.0"
     )
     c.close()
-    store = Storage(tmp_path / "store")
-    data = str(tmp_path / "lake_data") + "/"
-    assert seed_lake.seed(store, db, tmp_path / "seed.ducklake", data) == 1
-    assert store.get_bytes(lake.LOCK_KEY) is None  # released
-    with pytest.raises(SystemExit, match="refusing"):
-        seed_lake.seed(store, db, tmp_path / "seed2.ducklake", data)
-    # the pushed catalog opens elsewhere and has the rows
-    pulled = tmp_path / "pulled.ducklake"
-    lake.pull(store, pulled)
-    con = connect()
-    con.execute("INSTALL ducklake; LOAD ducklake")
-    con.execute(f"ATTACH 'ducklake:{pulled}' AS lake (DATA_PATH '{data}')")
-    assert con.execute("SELECT price FROM lake.main.fct_product_price_daily").fetchone() == (1.5,)
-
-
-def test_maintain_expires_and_cleans_up(tmp_path):
-    cat, data = tmp_path / "m.ducklake", str(tmp_path / "md") + "/"
-    con = connect()
-    con.execute("INSTALL ducklake; LOAD ducklake")
-    con.execute(f"ATTACH 'ducklake:{cat}' AS lake (DATA_PATH '{data}')")
-    con.execute("CREATE TABLE lake.t AS SELECT 1 a")
-    con.execute("INSERT INTO lake.t VALUES (2)")
-    con.close()
-    lake.maintain(cat, data, retention_days=0)
-    con = connect()
-    con.execute("INSTALL ducklake; LOAD ducklake")
-    con.execute(f"ATTACH 'ducklake:{cat}' AS lake (DATA_PATH '{data}')")
-    assert con.execute("SELECT count(*) FROM lake.t").fetchone() == (2,)
+    mart_root = str(tmp_path / "mart")
+    assert migrate_lake_to_parquet.migrate(mart_root, local_db=db) == 2
+    rows = (
+        duckdb.connect()
+        .execute(
+            f"SELECT supermarket, id, scraped_date::VARCHAR, price "
+            f"FROM read_parquet('{mart_root}/product_price_daily/*/*/data.parquet') ORDER BY 1"
+        )
+        .fetchall()
+    )
+    assert rows == [("aldi", "a1", "2026-01-02", 2.0), ("tesco", "p1", "2026-01-01", 1.5)]
 
 
 def test_compact_only_date(tmp_path):
@@ -233,9 +254,7 @@ def test_final_slot_from_scheduled_hour(monkeypatch):
     assert run_dbt.is_final_slot() is False
     monkeypatch.setenv("FINAL_ATTEMPT", "1")
     assert run_dbt.is_final_slot() is True
-    assert (
-        run_dbt.resolve_run_date.__name__
-    )  # imported without side effects (needs RUN_DATE only when called)
+    assert run_dbt.resolve_run_date.__name__
 
 
 def test_compact_floor_bounds_the_window(tmp_path):
@@ -247,92 +266,92 @@ def test_compact_floor_bounds_the_window(tmp_path):
     assert any("batch" in k for k, _ in s.list_keys("raw/demo/2026-01-01/"))
 
 
-def run_main(
-    monkeypatch, tmp_path, ready=("tesco", "aldi", "dunnes", "supervalu"), allow_fresh=True
-):
-    """Run main() with dbt/landing faked; `ready` retailers get ok summaries for 2026-01-01."""
+def run_main(monkeypatch, tmp_path, ready=("tesco", "aldi", "dunnes", "supervalu")):
+    """Run main() with dbt/landing/publish faked; `ready` retailers get ok summaries for 2026-01-01."""
     import run_dbt
 
     store = Storage(tmp_path / "store")
     for retailer in ready:
         make_summary(store, retailer, "2026-01-01", 0, 1)
-    catalog = tmp_path / "local.ducklake"
-    calls = []
+    local_db = tmp_path / "dbt_run.duckdb"
+    calls, published, submitted = [], [], []
 
-    def fake_dbt(run_date, retailers):
+    def fake_dbt(run_date, retailers, hist_glob=None):
         calls.append(list(retailers))
-        catalog.write_bytes(b"built")
+        local_db.write_bytes(b"built")
         return 0
+
+    def fake_publish(db_path, run_date, retailers, mart_prefix):
+        published.append(list(retailers))
+        return {"listings": len(retailers), "price_daily": len(retailers), "price_history": 1}
 
     monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "store"))
     monkeypatch.setenv("RUN_DATE", "2026-01-01")
-    monkeypatch.setenv("MAINTAIN", "0")
     monkeypatch.delenv("FINAL_ATTEMPT", raising=False)
     monkeypatch.delenv("SCHEDULED_TIME", raising=False)
-    monkeypatch.setattr(run_dbt, "LOCAL_CATALOG", catalog)
+    monkeypatch.setattr(run_dbt, "LOCAL_DB", local_db)
+    monkeypatch.setattr(run_dbt, "MART_PREFIX", str(tmp_path / "mart"))
     monkeypatch.setattr(run_dbt, "run_dbt", fake_dbt)
+    monkeypatch.setattr(run_dbt, "publish", fake_publish)
+    monkeypatch.setattr(
+        run_dbt, "submit_embed_job", lambda run_date: submitted.append(run_date) or "job-123"
+    )
     monkeypatch.setattr(run_dbt, "land_all", lambda run_date, retailers: {})
     monkeypatch.setattr(run_dbt, "warnings", lambda path: [])
     alerts = []
     monkeypatch.setattr(run_dbt, "alert", lambda subject, body: alerts.append((subject, body)))
-    if allow_fresh:
-        monkeypatch.setenv("ALLOW_FRESH_LAKE", "1")
-    return run_dbt, store, calls, alerts
+    return run_dbt, store, calls, published, submitted, alerts
 
 
-def test_main_refuses_to_start_a_lake_from_nothing(monkeypatch, tmp_path):
-    run_dbt, store, calls, alerts = run_main(monkeypatch, tmp_path, allow_fresh=False)
-    assert run_dbt.main() == 1
-    assert calls == []
-    assert "no catalog" in alerts[0][0]
-    assert store.get_bytes(lake.LOCK_KEY) is None  # lock released
-    assert store.get_bytes(lake.CATALOG_KEY) is None
-
-
-def test_main_builds_pushes_marks_and_is_idempotent(monkeypatch, tmp_path):
-    run_dbt, store, calls, alerts = run_main(monkeypatch, tmp_path)
+def test_main_builds_publishes_submits_embed_and_is_idempotent(monkeypatch, tmp_path):
+    run_dbt, store, calls, published, submitted, alerts = run_main(monkeypatch, tmp_path)
     assert run_dbt.main() == 0
     assert calls == [["tesco", "aldi", "dunnes", "supervalu"]]
-    assert store.get_bytes(lake.CATALOG_KEY) == b"built"
+    assert published == [["tesco", "aldi", "dunnes", "supervalu"]]
+    assert submitted == ["2026-01-01"]
     for retailer in run_dbt.RETAILERS:
-        assert store.get_bytes(lake.built_key("2026-01-01", retailer)) == b""
-    assert store.get_bytes(lake.LOCK_KEY) is None
+        assert store.get_bytes(mart.built_key("2026-01-01", retailer)) == b""
     assert alerts[0][0] == "dbt OK for 2026-01-01"
-    assert run_dbt.main() == 0 and len(calls) == 1  # nothing new: dbt not rerun
+    assert run_dbt.main() == 0 and len(calls) == 1 and len(submitted) == 1  # nothing new: quiet
 
 
-def test_main_does_not_push_when_dbt_fails(monkeypatch, tmp_path):
-    run_dbt, store, calls, alerts = run_main(monkeypatch, tmp_path)
-    monkeypatch.setattr(run_dbt, "run_dbt", lambda run_date, retailers: 1)
+def test_main_does_not_publish_or_submit_when_dbt_fails(monkeypatch, tmp_path):
+    run_dbt, store, _, published, submitted, _ = run_main(monkeypatch, tmp_path)
+    monkeypatch.setattr(run_dbt, "run_dbt", lambda run_date, retailers, hist_glob=None: 1)
     assert run_dbt.main() == 1
-    assert store.get_bytes(lake.CATALOG_KEY) is None
-    assert store.get_bytes(lake.built_key("2026-01-01", "tesco")) is None
-    assert store.get_bytes(lake.LOCK_KEY) is None
+    assert published == [] and submitted == []
+    assert store.get_bytes(mart.built_key("2026-01-01", "tesco")) is None
 
 
 def test_main_waits_quietly_until_the_final_slot_when_nothing_is_ready(monkeypatch, tmp_path):
-    run_dbt, store, calls, alerts = run_main(monkeypatch, tmp_path, ready=())
-    assert run_dbt.main() == 0 and calls == [] and alerts == []
+    run_dbt, _, calls, published, submitted, alerts = run_main(monkeypatch, tmp_path, ready=())
+    assert (
+        run_dbt.main() == 0 and calls == [] and published == [] and submitted == [] and alerts == []
+    )
     monkeypatch.setenv("FINAL_ATTEMPT", "1")
     assert run_dbt.main() == 1 and calls == [] and "no retailer ready" in alerts[0][0]
 
 
 def test_main_publishes_ready_retailers_then_adds_the_late_one(monkeypatch, tmp_path):
-    run_dbt, store, calls, alerts = run_main(monkeypatch, tmp_path, ready=("aldi", "dunnes"))
+    run_dbt, store, calls, published, submitted, alerts = run_main(
+        monkeypatch, tmp_path, ready=("aldi", "dunnes")
+    )
     assert run_dbt.main() == 0
-    assert calls == [["aldi", "dunnes"]]  # tesco/supervalu missing: not blocked
+    assert calls == [["aldi", "dunnes"]] and published == [["aldi", "dunnes"]]
+    assert submitted == ["2026-01-01"]
     assert "DEGRADED" in alerts[0][0] and "tesco: no chunk summaries yet" in alerts[0][1]
-    assert store.get_bytes(lake.built_key("2026-01-01", "tesco")) is None
+    assert store.get_bytes(mart.built_key("2026-01-01", "tesco")) is None
     assert run_dbt.main() == 0 and len(calls) == 1  # nothing new, not final: quiet
     for retailer in ("tesco", "supervalu"):  # late scrapes finish
         make_summary(store, retailer, "2026-01-01", 0, 1)
     assert run_dbt.main() == 0
-    assert calls[1] == ["tesco", "aldi", "dunnes", "supervalu"]  # rebuilt with the full day
+    assert calls[1] == ["tesco", "aldi", "dunnes", "supervalu"]
+    assert len(submitted) == 2
     assert alerts[-1][0] == "dbt OK for 2026-01-01"
 
 
 def test_main_reports_a_failed_retailer_once_at_the_final_slot(monkeypatch, tmp_path):
-    run_dbt, store, calls, alerts = run_main(
+    run_dbt, store, calls, _, _, alerts = run_main(
         monkeypatch, tmp_path, ready=("aldi", "dunnes", "supervalu")
     )
     make_summary(store, "tesco", "2026-01-01", 0, 1, status="failed")
@@ -353,63 +372,35 @@ def test_plan_decisions():
     assert run_dbt.plan(all_ok, list(names), False) == "done"
     assert run_dbt.plan(dict.fromkeys(names, wait), [], False) == "wait"
     assert run_dbt.plan(dict.fromkeys(names, wait), [], True) == "fail"
-    assert run_dbt.plan(dict.fromkeys(names, bad), [], False) == "fail"  # waiting cannot help
+    assert run_dbt.plan(dict.fromkeys(names, bad), [], False) == "fail"
     assert run_dbt.plan({**all_ok, "tesco": bad}, [], False) == "build"
     assert run_dbt.plan({**all_ok, "tesco": bad}, ["aldi", "dunnes", "supervalu"], False) == "done"
 
 
-def test_dbt_command_skips_absent_retailers_and_the_catalogue_export(monkeypatch):
+def test_dbt_command_skips_absent_retailers_and_passes_history_glob(monkeypatch):
     import run_dbt
 
     seen = {}
     monkeypatch.setattr(run_dbt.subprocess, "call", lambda cmd, env: seen.update(cmd=cmd) or 0)
-    run_dbt.run_dbt("2026-01-01", ["aldi", "dunnes"])
+    run_dbt.run_dbt(
+        "2026-01-01", ["aldi", "dunnes"], "s3://b/mart/product_price_daily/*/*/data.parquet"
+    )
     cmd = seen["cmd"]
     exclude = cmd[cmd.index("--exclude") + 1 : cmd.index("--vars")]
     assert (
         "source:external_source.tesco+" in exclude and "source:external_source.aldi+" not in exclude
     )
-    assert (
-        "int_all_supermarket_products" in exclude
-        and "tag:embeddings" in exclude
-        and "tag:search" in exclude
-    )
+    assert "test_type:unit" in exclude
     dbt_vars = json.loads(cmd[cmd.index("--vars") + 1])
     assert dbt_vars["retailers"] == ["aldi", "dunnes"] and dbt_vars["listing_min_rows"] == 4500
+    assert (
+        dbt_vars["price_daily_history_glob"] == "s3://b/mart/product_price_daily/*/*/data.parquet"
+    )
+
     run_dbt.run_dbt("2026-01-01", list(run_dbt.RETAILERS))
-    cmd = seen["cmd"]
-    assert "int_all_supermarket_products" not in cmd and "listing_min_rows" not in cmd[-1]
-
-
-def test_delete_data_files_refuses_paths_outside_the_lake(tmp_path):
-    root = str(tmp_path / "lake") + "/"
-    (tmp_path / "lake").mkdir()
-    inside, other = tmp_path / "lake" / "a.parquet", tmp_path / "other.parquet"
-    inside.write_bytes(b"x")
-    other.write_bytes(b"x")
-    with pytest.raises(RuntimeError, match="refusing to delete outside"):
-        lake.delete_data_files([str(inside), str(other)], root)
-    assert inside.exists() and other.exists()  # nothing was deleted
-    assert lake.delete_data_files([str(inside), str(tmp_path / "lake" / "gone.parquet")], root) == 2
-    assert not inside.exists() and other.exists()
-
-
-def test_delete_data_files_on_s3_deletes_by_key_without_duckdb(monkeypatch):
-    seen = {}
-
-    class FakeStorage:
-        def __init__(self, bucket):
-            seen["bucket"] = bucket
-
-        def delete_many(self, keys):
-            seen["keys"] = keys
-
-    monkeypatch.setattr(lake, "Storage", FakeStorage)
-    root = "s3://b/ducklake-test/"
-    assert lake.delete_data_files([root + "main/t/x.parquet"], root) == 1
-    assert seen == {"bucket": "b", "keys": ["ducklake-test/main/t/x.parquet"]}
-    with pytest.raises(RuntimeError):
-        lake.delete_data_files(["s3://b/ducklake/main/t/x.parquet"], root)  # the production lake
+    dbt_vars_full = json.loads(seen["cmd"][seen["cmd"].index("--vars") + 1])
+    assert "listing_min_rows" not in dbt_vars_full
+    assert "price_daily_history_glob" not in dbt_vars_full
 
 
 def test_read_json_union_by_name_survives_new_attribute_keys(tmp_path):
@@ -446,8 +437,6 @@ def test_read_json_union_by_name_survives_new_attribute_keys(tmp_path):
         )
         + "\n"
     )
-    import duckdb
-
     con = duckdb.connect()
     rows = con.execute(
         f"""

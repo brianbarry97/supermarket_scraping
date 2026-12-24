@@ -21,6 +21,8 @@ on:
       - "lambda/**"
       - "dbt/**"
       - "infra/dbt/**"
+      - "ml_common/**"
+      - "infra/embed/**"
 
 env:
   AWS_REGION: eu-west-1
@@ -166,3 +168,66 @@ jobs:
           ' job-def.json > new-job-def.json
           aws batch register-job-definition --cli-input-json file://new-job-def.json
         done
+
+  build-embed-image:
+    name: Build and push embed image
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Did the embed image inputs change?
+      id: changed
+      run: |
+        BASE="${{ github.event.before }}"
+        if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null \
+           || ! git diff --quiet "$BASE" "$GITHUB_SHA" -- infra/embed ml_common scraper_common; then
+          echo "changed=true" >> $GITHUB_OUTPUT
+        else
+          echo "changed=false" >> $GITHUB_OUTPUT
+        fi
+
+    - name: Configure AWS credentials
+      if: steps.changed.outputs.changed == 'true'
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Login to Amazon ECR
+      if: steps.changed.outputs.changed == 'true'
+      id: login-ecr
+      uses: aws-actions/amazon-ecr-login@v2
+
+    - name: Build and push embed image
+      if: steps.changed.outputs.changed == 'true'
+      id: build-embed
+      env:
+        ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        IMAGE_TAG: embed-${{ github.sha }}
+      run: |
+        docker build -f infra/embed/Dockerfile.embed -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
+        docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+        echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
+
+    - name: Update Batch job definition — embed image (once infra/embed-batch.yaml is deployed)
+      if: steps.changed.outputs.changed == 'true'
+      env:
+        EMBED_IMAGE: ${{ steps.build-embed.outputs.image }}
+      run: |
+        name=ie_supermarket_embed_job_definition
+        aws batch describe-job-definitions --job-definition-name $name --status ACTIVE \
+          --query 'max_by(jobDefinitions, &revision)' > job-def.json
+        if [ "$(cat job-def.json)" = "null" ] || [ ! -s job-def.json ]; then
+          echo "$name not deployed yet; skipping"
+          exit 0
+        fi
+        jq --arg IMAGE_URI "$EMBED_IMAGE" '
+          .containerProperties.image = $IMAGE_URI |
+          del(.jobDefinitionArn, .revision, .status, .containerOrchestrationType, .tags)
+        ' job-def.json > new-job-def.json
+        aws batch register-job-definition --cli-input-json file://new-job-def.json

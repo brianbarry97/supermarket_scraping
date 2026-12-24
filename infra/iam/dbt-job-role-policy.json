@@ -8,7 +8,7 @@
       "Resource": "arn:aws:s3:::ie-supermarket-data/raw/*"
     },
     {
-      "Sid": "ReadWriteDbtState",
+      "Sid": "ReadWriteDbtMartsAndState",
       "Effect": "Allow",
       "Action": [
         "s3:GetObject",
@@ -17,9 +17,8 @@
       ],
       "Resource": [
         "arn:aws:s3:::ie-supermarket-data/landing/*",
-        "arn:aws:s3:::ie-supermarket-data/ducklake/*",
-        "arn:aws:s3:::ie-supermarket-data/dbt/*",
-        "arn:aws:s3:::ie-supermarket-data/processed/*"
+        "arn:aws:s3:::ie-supermarket-data/mart/*",
+        "arn:aws:s3:::ie-supermarket-data/dbt/*"
       ]
     },
     {
@@ -32,12 +31,20 @@
           "s3:prefix": [
             "raw/*",
             "landing/*",
-            "ducklake/*",
-            "dbt/*",
-            "processed/*"
+            "mart/*",
+            "dbt/*"
           ]
         }
       }
+    },
+    {
+      "Sid": "SubmitEmbedJob",
+      "Effect": "Allow",
+      "Action": "batch:SubmitJob",
+      "Resource": [
+        "arn:aws:batch:eu-west-1:557690579730:job-queue/getting-started-fargate-job-queue",
+        "arn:aws:batch:eu-west-1:557690579730:job-definition/ie_supermarket_embed_job_definition*"
+      ]
     },
     {
       "Sid": "Alert",

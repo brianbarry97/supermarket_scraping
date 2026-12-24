@@ -12,7 +12,11 @@
     missed days: a failed fetch or a store/ID-list shift leaves no daily row, so a product can vanish
     for a few days and come back.
     Live prices: WHERE is_current AND is_active. -#}
-WITH daily AS (
+WITH all_daily AS (
+    {{ price_daily_all() }}
+),
+
+daily AS (
     SELECT
         *,
         LAG(price) OVER w AS prev_price,
@@ -22,7 +26,7 @@ WITH daily AS (
         LAG(scraped_date) OVER w AS prev_date,
         MAX(scraped_date) OVER (PARTITION BY supermarket, id) AS last_seen_date,
         MAX(scraped_date) OVER (PARTITION BY supermarket) AS latest_scraped_date
-    FROM {{ ref('fct_product_price_daily') }}
+    FROM all_daily
     WINDOW w AS (PARTITION BY supermarket, id ORDER BY scraped_date)
 ),
 

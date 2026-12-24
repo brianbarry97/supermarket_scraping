@@ -17,6 +17,14 @@ models:
           arguments:
             columns: [supermarket, id]
     columns:
+      - name: product_key
+        description: "{{ doc('col_product_key') }}"
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests:
+          - not_null
+          - unique
       - name: id
         description: "{{ doc('col_id') }}"
         data_type: varchar

@@ -1,17 +1,18 @@
-"""Batch entrypoint: precheck the scrapes, land them as Parquet, run dbt on DuckLake, alert.
+"""Batch entrypoint: precheck scrapes, land Parquet, run dbt, publish partitioned Parquet marts, trigger embed.
 
 Env: RUN_DATE (YYYY-MM-DD) or SCHEDULED_TIME (ISO, from EventBridge Scheduler's
 <aws.scheduler.scheduled-time>; its UTC date is used) -- one is required. A run is the final slot
 of the day (and alerts when the scrapes are still not ready) when FINAL_ATTEMPT=1 or its
 SCHEDULED_TIME hour is >= FINAL_HOUR_UTC (default 14); SNS_TOPIC_ARN (optional);
-MAINTAIN=1|0|auto (auto = Sundays); ALLOW_FRESH_LAKE=1 (permit a first run with no catalog); OUTPUT_DIR (keep state on local disk, for tests);
-STATE_PREFIX, LAKE_DATA, PROCESSED_PREFIX (together, to test without touching production; see lake.py).
+OUTPUT_DIR (keep state on local disk, for tests); STATE_PREFIX, MART_PREFIX (override together to
+test without touching production); EMBED_JOB_DEFINITION & JOB_QUEUE (when both set and SKIP_EMBED!=1,
+submit the downstream embed + serving.duckdb job right after publishing new data).
 
 Retailers are published independently. Each slot builds every retailer whose scrape is complete
 and passed its gate, and leaves the others out (a "degraded" day) instead of blocking them; a later
-slot adds a retailer that finished late. Rebuilding a day is idempotent, so a slot that finds nothing
-new exits 0 quietly, and only the final slot reports retailers that never arrived. It exits non-zero
-only when nothing could be built or a build fails, so Batch marks the job FAILED.
+slot adds a retailer that finished late. Missing retailers keep their previous `product_listings`
+Parquet partition intact. Rebuilding a day is idempotent, so a slot that finds nothing new exits 0
+quietly, and only the final slot reports retailers that never arrived.
 """
 
 import json
@@ -22,28 +23,16 @@ from datetime import date, datetime
 from pathlib import Path
 
 import boto3
-from common import LANDING_PREFIX, RETAILERS
-from lake import (
-    CATALOG_KEY,
-    DATA_PATH,
-    LockHeld,
-    acquire,
-    built_key,
-    maintain,
-    pull,
-    push,
-    release,
-)
+from common import LANDING_PREFIX, MART_PREFIX, RETAILERS
 from landing import land_all
+from mart import built_key, history_glob, publish
 from precheck import NOT_READY, READY, classify
 
-from scraper_common.config import BUCKET
 from scraper_common.storage import Storage
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT_DIR = ROOT / "dbt"
-LOCAL_CATALOG = Path(os.environ.get("LAKE_CATALOG", "/tmp/catalog.ducklake"))
-PROCESSED_PREFIX = os.environ.get("PROCESSED_PREFIX", f"s3://{BUCKET}/processed")
+LOCAL_DB = Path(os.environ.get("DBT_DUCKDB_PATH", "/tmp/dbt_run.duckdb"))
 TOPIC = os.environ.get("SNS_TOPIC_ARN")
 
 
@@ -72,26 +61,22 @@ def is_final_slot() -> bool:
 MIN_LISTING_ROWS = {"tesco": 5000, "dunnes": 3000, "supervalu": 5000, "aldi": 1500}
 
 
-def run_dbt(run_date: str, ready: list[str]) -> int:
+def run_dbt(run_date: str, ready: list[str], price_daily_history_glob: str | None = None) -> int:
     degraded = set(ready) != set(RETAILERS)
-    dbt_vars = {
+    dbt_vars: dict = {
         "run_date": run_date,
         "use_landing": True,
         "landing_prefix": LANDING_PREFIX,
-        "parquet_output_prefix": PROCESSED_PREFIX,
         "retailers": ready,
     }
     if degraded:
         dbt_vars["listing_min_rows"] = sum(MIN_LISTING_ROWS[r] for r in ready)
-    # Unit tests run in CI/locally under Fusion; dbt-core handles three of their fixtures differently.
-    # Absent retailers' sources and everything downstream of them are skipped. The processed/
-    # catalogue export is skipped too on a degraded day: it would overwrite the full file ml/ reads
-    # with a subset.
-    # The embeddings models read s3://.../ml/ (not in the job role's read policy yet). The search
-    # table and its BM25 index are local-only (DuckLake holds no indexes).
-    exclude = ["test_type:unit", "tag:embeddings", "tag:search"]
+    if price_daily_history_glob:
+        dbt_vars["price_daily_history_glob"] = price_daily_history_glob
+    # Unit tests run locally under Fusion; dbt-core handles three of their fixtures differently.
+    # Absent retailers' sources and everything downstream of them are skipped.
+    exclude = ["test_type:unit"]
     exclude += [f"source:external_source.{r}+" for r in RETAILERS if r not in ready]
-    exclude += ["int_all_supermarket_products"] if degraded else []
     cmd = [
         os.environ.get("DBT_BIN", "dbt"),
         "build",
@@ -105,19 +90,27 @@ def run_dbt(run_date: str, ready: list[str]) -> int:
         json.dumps(dbt_vars),
     ]
     print("+", " ".join(cmd))
-    return subprocess.call(
-        cmd, env={**os.environ, "LAKE_CATALOG": str(LOCAL_CATALOG), "LAKE_DATA": DATA_PATH}
+    return subprocess.call(cmd, env={**os.environ, "DBT_DUCKDB_PATH": str(LOCAL_DB)})
+
+
+def submit_embed_job(run_date: str) -> str | None:
+    """Submit the downstream embed + serving.duckdb Batch job when configured."""
+    job_def = os.environ.get("EMBED_JOB_DEFINITION")
+    queue = os.environ.get("JOB_QUEUE")
+    if not job_def or not queue or os.environ.get("SKIP_EMBED") == "1":
+        return None
+    resp = boto3.client("batch").submit_job(
+        jobName=f"embed-{run_date}",
+        jobQueue=queue,
+        jobDefinition=job_def,
+        containerOverrides={"environment": [{"name": "RUN_DATE", "value": run_date}]},
     )
+    return resp["jobId"]
 
 
 def warnings(run_results: Path) -> list[str]:
     results = json.loads(run_results.read_text())["results"]
     return [r["unique_id"] for r in results if r["status"] == "warn"]
-
-
-def should_maintain(run_date: str) -> bool:
-    mode = os.environ.get("MAINTAIN", "auto")
-    return mode == "1" or (mode == "auto" and date.fromisoformat(run_date).weekday() == 6)
 
 
 def plan(status: dict, built: list[str], final: bool) -> str:
@@ -159,34 +152,24 @@ def main() -> int:
                 print(f"{run_date}: {ready} already built")
             return 0
 
+    LOCAL_DB.unlink(missing_ok=True)
     try:
-        acquire(storage, run_date)
-    except LockHeld as e:
-        alert(f"dbt NOT RUN for {run_date}", str(e))
-        return 1
-    try:
-        if not pull(storage, LOCAL_CATALOG) and os.environ.get("ALLOW_FRESH_LAKE") != "1":
-            # Missing in production means "not seeded yet" or "state lost", never "start over":
-            # building from nothing would fork the price history away from seed_lake.py's copy.
-            alert(
-                f"dbt NOT RUN for {run_date}: no catalog",
-                f"{CATALOG_KEY} does not exist. Run infra/dbt/seed_lake.py first, or set "
-                "ALLOW_FRESH_LAKE=1 for a deliberately empty lake.",
-            )
-            return 1
         print("landed rows:", land_all(run_date, ready))
-        if rc := run_dbt(run_date, ready):
-            alert(f"dbt FAILED for {run_date}", "See the Batch job logs. Catalog was not updated.")
+        hist_glob = history_glob(MART_PREFIX)
+        if rc := run_dbt(run_date, ready, hist_glob):
+            alert(f"dbt FAILED for {run_date}", "See the Batch job logs. Marts were not updated.")
             return rc
-        if should_maintain(run_date):
-            print("maintenance deleted data files:", maintain(LOCAL_CATALOG))
-        push(storage, LOCAL_CATALOG, run_date)  # the commit: only after a green build
+        published = publish(LOCAL_DB, run_date, ready, MART_PREFIX)
+        print("published mart rows:", published)
         for retailer in ready:
             storage.put_bytes(built_key(run_date, retailer), b"")
+        embed_job_id = submit_embed_job(run_date)
         warned = warnings(
             Path(os.environ.get("DBT_TARGET_PATH", PROJECT_DIR / "target")) / "run_results.json"
         )
-        lines = [f"Built: {', '.join(ready)}"]
+        lines = [f"Built: {', '.join(ready)}", f"Published: {published}"]
+        if embed_job_id:
+            lines.append(f"Submitted embed + serving job: {embed_job_id}")
         if excluded:
             retry = "later slots will retry" if not final else "no more slots today"
             lines += [f"Excluded ({retry}):", *excluded]
@@ -197,7 +180,7 @@ def main() -> int:
         alert(subject, "\n".join(lines))
         return 0
     finally:
-        release(storage)
+        LOCAL_DB.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
